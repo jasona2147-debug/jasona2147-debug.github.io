@@ -27,8 +27,6 @@
   .b-open:hover{filter:brightness(1.1)}
   .b-dl{background:transparent;color:var(--accent2);border:1px solid var(--accent2)}
   .b-dl:hover{background:var(--accent2);color:#fff}
-  .b-del{background:transparent;color:var(--danger);border:1px solid var(--danger)}
-  .b-del:hover{background:var(--danger);color:#fff}
   .b-upd{background:var(--chip);color:var(--fg);border:1px solid var(--border)}
   .b-upd:hover{background:var(--border)}
   .b-main{background:var(--accent);color:#08120b;padding:9px 18px;font-size:14px}
@@ -111,20 +109,8 @@ function renderTools(){
       <div class="btns">
         <a href="${enc(item.f)}" style="text-decoration:none"><button class="b-open">開啟</button></a>
         <a href="${enc(item.f)}" download="${esc(item.f)}" style="text-decoration:none"><button class="b-dl">下載</button></a>
-        <button class="b-del" data-del="${esc(item.f)}">移除</button>
       </div>`;
     list.appendChild(row);
-  });
-  // 綁定移除（加確認提示）
-  list.querySelectorAll("[data-del]").forEach(b=>{
-    b.onclick = ()=>{
-      const f = b.getAttribute("data-del");
-      if(!confirm("確定要移除「"+f+"」嗎？\n\n移除後將失去此 HTML 檔的快捷入口。\n（檔案仍保留在伺服器，可用「下載」重新取得）")) return;
-      const mods = loadMods();
-      const removed = mods.removed || [];
-      if(!removed.includes(f)) removed.push(f);
-      mods.removed = removed; saveMods(mods); renderTools();
-    };
   });
 }
 function esc(s){ return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;"); }
