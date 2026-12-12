@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>YouTube / Bilibili 影片搜尋器</title>
+<style>
+:root{--bg:#f5f6fa;--card:#fff;--tx:#1d2330;--mut:#667085;--bd:#dde1ea;--pri:#e11d48}
+@media(prefers-color-scheme:dark){:root{--bg:#12141b;--card:#1c1f2a;--tx:#e8eaf0;--mut:#98a0b3;--bd:#2c3140;--pri:#fb7185}}
+body[data-p="bl"]{--pri:#0ea5e9}
+@media(prefers-color-scheme:dark){body[data-p="bl"]{--pri:#38bdf8}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font-family:system-ui,"Noto Sans TC",sans-serif;line-height:1.5}
+main{max-width:860px;margin:0 auto;padding:24px 16px 60px}
+h1{font-size:22px;margin:0 0 4px}.sub{color:var(--mut);font-size:14px;margin-bottom:14px}
+.tabs{display:flex;gap:8px;margin-bottom:14px}
+.tabs .tab{flex:1;padding:11px 10px;font-size:16px;background:var(--card);color:var(--tx);border:1px solid var(--bd)}
+.tabs .tab.on{background:var(--pri);color:#fff;border-color:var(--pri)}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:16px;margin-bottom:16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}
+label{display:block;font-size:13px;color:var(--mut);margin-bottom:4px}
+input,select{width:100%;padding:9px 10px;border:1px solid var(--bd);border-radius:8px;background:var(--bg);color:var(--tx);font-size:15px}
+.kw{grid-column:1/-1}
+.row{display:flex;gap:16px;flex-wrap:wrap;align-items:center;margin-top:14px}
+.row label{display:inline-flex;gap:6px;align-items:center;margin:0;color:var(--tx);font-size:14px}
+.row input{width:auto}
+button{cursor:pointer;border:0;border-radius:8px;padding:10px 18px;font-size:15px;background:var(--pri);color:#fff}
+button.s{background:transparent;color:var(--pri);border:1px solid var(--pri);padding:5px 10px;font-size:13px}
+#api{display:none;margin-top:12px}
+.res{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:12px 0;border-top:1px solid var(--bd)}
+.res:first-child{border-top:0}.res a{color:var(--pri);word-break:break-all;font-size:14px}
+.tag{display:inline-block;color:#fff;background:var(--pri);border-radius:6px;padding:1px 8px;font-size:12px;margin-right:6px}
+.meta{color:var(--mut);font-size:13px}.note{color:var(--mut);font-size:13px;margin-top:8px}
+.v{padding:10px 0;border-top:1px solid var(--bd)}.v b{display:block}
+</style>
+</head>
+<body data-p="yt">
+<main>
+<h1>🔎 影片搜尋器</h1>
+<div class="sub">所有欄位皆可留空。先在下方切換要搜尋的平台。</div>
+
+<div class="tabs">
+ <button class="tab on" data-p="yt" type="button">▶️ YouTube</button>
+ <button class="tab" data-p="bl" type="button">📺 Bilibili</button>
+</div>
+
+<div class="card">
+ <div class="grid">
+  <div class="kw"><label>關鍵字</label><input id="kw" placeholder="例如：Python 教學（留空則以 * 搜尋）" autofocus></div>
+  <div><label>內容類型</label><select id="ty">
+   <option value="">一般影片</option>
+   <option value="now">直播中（僅目前正在直播）</option>
+   <option value="shortlive">Shorts 直播中（直式短影音直播）</option>
+   <option value="news">國際新聞（置頂／即時新聞直播）</option>
+   <option value="cam">即時影像（Live Cam／監視器／路況）</option>
+  </select></div>
+  <div><label>刊登時間</label><select id="tm">
+   <option value="">不限</option><option value="1h">1 小時內</option><option value="1d">今天（24 小時內）</option>
+   <option value="7d">本週（7 天內）</option><option value="30d">本月（30 天內）</option><option value="365d">今年（1 年內）</option>
+  </select></div>
+  <div><label>片長</label><select id="du">
+   <option value="">不限</option><option value="s">短片（4 分鐘以下）</option><option value="m">中等（4–20 分鐘）</option>
+   <option value="l">長片（20 分鐘以上）</option><option value="xl">超長（1 小時以上）</option><option value="h2">2–3 小時</option><option value="h3">3 小時以上</option>
+  </select></div>
+  <div id="rgbox"><label>地區</label><select id="rg"><option value="">不限</option><option value="TW">台灣</option><option value="US">美國</option><option value="JP">日本</option><option value="KR">韓國</option><option value="other">其他（選擇國家）</option></select><select id="rg2" style="display:none;margin-top:6px"><option value="HK">香港（HK）</option><option value="SG">新加坡（SG）</option><option value="MY">馬來西亞（MY）</option><option value="TH">泰國（TH）</option><option value="VN">越南（VN）</option><option value="ID">印尼（ID）</option><option value="PH">菲律賓（PH）</option><option value="IN">印度（IN）</option><option value="GB">英國（GB）</option><option value="DE">德國（DE）</option><option value="FR">法國（FR）</option><option value="ES">西班牙（ES）</option><option value="IT">義大利（IT）</option><option value="CA">加拿大（CA）</option><option value="AU">澳洲（AU）</option><option value="NZ">紐西蘭（NZ）</option><option value="BR">巴西（BR）</option><option value="MX">墨西哥（MX）</option><option value="RU">俄羅斯（RU）</option><option value="TR">土耳其（TR）</option></select></div>
+ </div>
+ <div class="row">
+  <label><input type="checkbox" id="byv" checked> <span id="byvt">依瀏覽數排序</span></label>
+  <label id="apilbl"><input type="checkbox" id="useapi"> 使用 YouTube API（精準篩選並直接列出影片）</label>
+  <button id="go" type="button">搜尋</button>
+ </div>
+ <div id="api"><label>YouTube Data API Key（只會直接傳給 Google，不會上傳到其他地方）</label><input id="key" type="password" placeholder="AIza...">
+  <div class="row" style="margin-top:8px"><label><input type="checkbox" id="rem"> 記住金鑰（存在這台電腦的瀏覽器，下次開啟自動帶入）</label><button class="s" id="clr" type="button">清除已存金鑰</button></div></div>
+ <div class="note" id="pnote"></div>
+</div>
+
+<div class="card" id="out" style="display:none"></div>
+
+<div class="card">
+<b>💡 使用建議</b>
+<ul class="meta" id="tip-yt">
+ <li>勾選「記住金鑰」後，金鑰會以明文存在這台電腦的瀏覽器中，請勿在公用電腦使用；不想保留時按「清除已存金鑰」。</li>
+ <li>API 模式需將此檔存到電腦後用瀏覽器開啟，並至 Google Cloud 申請免費的 YouTube Data API v3 金鑰（每日免費 10,000 配額，每次搜尋約耗 100）。</li>
+ <li>「Shorts 直播中」在 API 模式下會自動檢查影片縮圖是否為直式比例或帶有 #shorts 標籤，篩選更精準。</li>
+</ul>
+<ul class="meta" id="tip-bl" style="display:none">
+ <li>片長是依 B 站自己的分類：10 分鐘以下、10–30、30–60、60 分鐘以上。</li>
+ <li>「豎屏直播中」與「國際新聞」皆是透過關鍵字在 B 站直播間進行近似搜尋。</li>
+ <li>B 站沒有「最低觀看數」、「地區」篩選，因此沒有提供這些選項。</li>
+</ul></div>
+</main>
+
+<script>
+const $=id=>document.getElementById(id);
+const OPT={
+ yt:{ty:[['','一般影片'],['now','直播中（僅目前正在直播）'],['shortlive','Shorts 直播中（直式短影音直播）'],['news','國際新聞（置頂／即時新聞直播）'],['cam','即時影像（Live Cam／監視器／路況）']],
+     du:[['','不限'],['s','短片（4 分鐘以下）'],['m','中等（4–20 分鐘）'],['l','長片（20 分鐘以上）'],['xl','超長（1 小時以上）'],['h2','2–3 小時'],['h3','3 小時以上']]},
+ bl:{ty:[['','一般影片'],['now','直播中（僅目前正在直播的直播間）'],['shortlive','豎屏直播中（直式短影音直播）'],['news','國際新聞（即時新聞直播）'],['cam','即時影像（監視器／路況／即時景觀）']],
+     du:[['','不限'],['s','10 分鐘以下'],['m','10–30 分鐘'],['l','30–60 分鐘'],['xl','60 分鐘以上']]}
+};
+const LANG={TW:'zh-Hant',HK:'zh-Hant',US:'en',GB:'en',CA:'en',AU:'en',NZ:'en',SG:'en',PH:'en',JP:'ja',KR:'ko',MY:'ms',TH:'th',VN:'vi',ID:'id',IN:'hi',DE:'de',FR:'fr',ES:'es',MX:'es',IT:'it',BR:'pt',RU:'ru',TR:'tr'};
+const SECS={'1h':3600,'1d':86400,'7d':604800,'30d':2592000,'365d':31536000};
+const PN={yt:'⚠ 地區：連結模式只能以語言／地區偏好近似；勾選 API 才會依「頻道所屬國家」精準篩選（未填國家的頻道會被排除）。',
+          bl:'⚠ Bilibili 的公開 API 需簽章且禁止跨站呼叫，因此只提供連結模式；也沒有「最低觀看數」與「地區」篩選。'};
+let P='yt';
+
+function fill(sel,arr){$(sel).innerHTML=arr.map(o=>`<option value="${o[0]}">${o[1]}</option>`).join('')}
+function lockTime(){const v=$('ty').value;$('tm').disabled=$('du').disabled=['now','shortlive','news','cam'].includes(v)}
+function setPlatform(p){
+  P=p;document.body.dataset.p=p;
+  document.querySelectorAll('.tab').forEach(b=>b.classList.toggle('on',b.dataset.p===p));
+  fill('ty',OPT[p].ty);fill('du',OPT[p].du);lockTime();
+  const y=p==='yt';
+  $('rgbox').style.display=y?'':'none';
+  $('apilbl').style.display=y?'':'none';
+  $('api').style.display=y&&$('useapi').checked?'block':'none';
+  $('byvt').textContent=y?'依瀏覽數排序':'依觀看數排序（直播間為依人氣）';
+  $('pnote').textContent=PN[p];
+  $('tip-yt').style.display=y?'':'none';$('tip-bl').style.display=y?'none':'';
+  $('out').style.display='none';
+  try{localStorage.setItem('sp_platform',p)}catch(e){}
+}
+document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>setPlatform(b.dataset.p));
+$('ty').onchange=lockTime;
+$('useapi').onchange=e=>$('api').style.display=e.target.checked?'block':'none';
+$('rg').onchange=()=>$('rg2').style.display=$('rg').value==='other'?'block':'none';
+$('kw').addEventListener('keydown',e=>{if(e.key==='Enter')run()});
+$('go').onclick=run;
+
+const KEYN='yt_api_key';
+function saveKey(){try{const k=$('key').value.trim();if($('rem').checked&&k)localStorage.setItem(KEYN,k);else localStorage.removeItem(KEYN)}catch(e){}}
+$('key').addEventListener('input',saveKey);$('rem').addEventListener('change',saveKey);
+$('clr').onclick=()=>{try{localStorage.removeItem(KEYN)}catch(e){}$('key').value='';$('rem').checked=false;$('clr').textContent='已清除';setTimeout(()=>$('clr').textContent='清除已存金鑰',1500)};
+try{const k=localStorage.getItem(KEYN);if(k){$('key').value=k;$('rem').checked=true;$('useapi').checked=true}}catch(e){}
+let start='yt';try{start=localStorage.getItem('sp_platform')==='bl'?'bl':'yt'}catch(e){}
+setPlatform(start);
+
+function ytLink(q,tm,du,byv,ty,rg){ if(ty){tm=du='';}
+  const dateMap={'1h':1,'1d':2,'7d':3,'30d':4,'365d':5},durMap={s:1,l:2,xl:2,h2:2,h3:2,m:3};
+  const f=[]; if(tm)f.push(0x08,dateMap[tm]); f.push(0x10,1); if(du)f.push(0x18,durMap[du]); if(ty)f.push(0x40,1);
+  const b=[]; if(byv)b.push(0x08,3); b.push(0x12,f.length,...f);
+  const sp=encodeURIComponent(btoa(String.fromCharCode(...b)));
+  return `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}&sp=${sp}`+(rg?`&gl=${rg}&hl=${LANG[rg]||'en'}`:'');
+}
+function blLink(q,tm,du,byv,live){
+  if(live)return `https://search.bilibili.com/live?keyword=${encodeURIComponent(q)}`+(byv?'&order=online':'');
+  let u=`https://search.bilibili.com/video?keyword=${encodeURIComponent(q)}`;
+  if(byv)u+='&order=click';
+  if(du)u+='&duration='+{s:1,m:2,l:3,xl:4}[du];
+  if(tm){const n=Math.floor(Date.now()/1000);u+=`&pubtime_begin_s=${n-SECS[tm]}&pubtime_end_s=${n}`;}
+  return u;
+}
+function isoSec(d){const m=/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/.exec(d)||[];return (+m[1]||0)*3600+(+m[2]||0)*60+(+m[3]||0)}
+const fmt=s=>[Math.floor(s/3600),Math.floor(s%3600/60),s%60].map((x,i)=>i?String(x).padStart(2,'0'):x).join(':').replace(/^0:/,'');
+const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function linkRow(name,url){
+  return `<div class="res"><div><span class="tag">${name}</span><a href="${url}" target="_blank" rel="noopener">${esc(url)}</a></div>
+  <div><button class="s" onclick="window.open('${url}','_blank')">開啟</button> <button class="s" onclick="navigator.clipboard.writeText('${url}');this.textContent='已複製'">複製</button></div></div>`;
+}
+
+function run(){ return P==='yt'?runYt():runBl(); }
+
+function runBl(){
+  const ty=$('ty').value,live=['now','shortlive','news','cam'].includes(ty),raw=$('kw').value.trim(),q=raw||'*',tm=$('tm').value,du=$('du').value,byv=$('byv').checked;
+  let bq=q;
+  if(ty==='cam')bq=(raw?raw+' ':'')+'即時影像';
+  else if(ty==='shortlive')bq=(raw?raw+' ':'')+'豎屏直播';
+  else if(ty==='news')bq=(raw?raw+' ':'')+'國際新聞 直播';
+  let h='<b>搜尋結果</b>'+(q==='*'?' <span class="meta">（未輸入關鍵字，以 * 搜尋）</span>':'');
+  h+=linkRow('Bilibili',blLink(bq,tm,du,byv,live));
+  if(live){
+    const label={now:'直播中模式',shortlive:'豎屏直播中模式',news:'國際新聞模式',cam:'即時影像模式'}[ty];
+    h+=`<div class="note">${label}：已忽略刊登時間與片長。${ty!=='now'?'此模式是以對應關鍵字搜尋直播間，屬近似結果。':''}</div>`;
+  }
+  const out=$('out');out.style.display='block';out.innerHTML=h;
+}
+
+function isVerticalShort(v){
+  const th=(v.snippet&&v.snippet.thumbnails)||{};
+  const pic=th.standard||th.high||th.medium||th.default;
+  const vertical=pic&&pic.height>pic.width;
+  const txt=((v.snippet.title||'')+' '+(v.snippet.description||'')+' '+((v.snippet.tags||[]).join(' '))).toLowerCase();
+  return vertical||txt.includes('#shorts')||txt.includes('shorts');
+}
+
+async function runYt(){
+  const ty=$('ty').value,lv=['now','shortlive','news','cam'].includes(ty),raw=$('kw').value.trim(),q=raw||'*',tm=$('tm').value,du=$('du').value,rg=$('rg').value==='other'?$('rg2').value:$('rg').value,byv=$('byv').checked;
+  const out=$('out');out.style.display='block';
+  let h='<b>搜尋結果</b>'+(q==='*'?' <span class="meta">（未輸入關鍵字，以 * 搜尋）</span>':'');
+  let yq=q;
+  if(ty==='cam')yq=(raw?raw+' ':'')+'即時影像 live cam';
+  else if(ty==='shortlive')yq=(raw?raw+' ':'')+'#shorts';
+  else if(ty==='news')yq=(raw?raw+' ':'')+'world news OR 國際新聞';
+
+  if($('useapi').checked){
+    const key=$('key').value.trim();
+    if(!key){out.innerHTML='請輸入 YouTube API Key。';return}
+    out.innerHTML='YouTube 查詢中…';
+    try{
+      let p=new URLSearchParams({part:'snippet',type:'video',maxResults:50,q:yq,key,order:byv?'viewCount':'relevance'});
+      if(rg){p.set('regionCode',rg);p.set('relevanceLanguage',LANG[rg]||'en');}
+      if(lv)p.set('eventType','live');
+      if(tm&&!lv)p.set('publishedAfter',new Date(Date.now()-SECS[tm]*1000).toISOString());
+      if(du&&!lv)p.set('videoDuration',{s:'short',m:'medium',l:'long',xl:'long',h2:'long',h3:'long'}[du]);
+      const r=await (await fetch('https://www.googleapis.com/youtube/v3/search?'+p)).json();
+      if(r.error)throw new Error(r.error.message);
+      const ids=r.items.map(i=>i.id.videoId).join(',');
+      if(!ids){out.innerHTML=h+'<div class="meta">YouTube：共 0 部符合</div>';return;}
+      const d=await (await fetch(`https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails,statistics,liveStreamingDetails&id=${ids}&key=${key}`)).json();
+      let cc={};
+      if(rg){const cids=[...new Set(d.items.map(v=>v.snippet.channelId))].join(',');
+        const cr=await (await fetch(`https://www.googleapis.com/youtube/v3/channels?part=snippet&id=${cids}&key=${key}`)).json();
+        if(cr.error)throw new Error(cr.error.message);
+        (cr.items||[]).forEach(c=>cc[c.id]=c.snippet.country||'');}
+      const before=d.items.length;
+      let filtered=d.items.filter(v=>!rg||cc[v.snippet.channelId]===rg);
+      const afterRg=filtered.length;
+      if(ty==='shortlive')filtered=filtered.filter(isVerticalShort);
+      let list=filtered.map(v=>({id:v.id,t:v.snippet.title,c:v.snippet.channelTitle,at:v.snippet.publishedAt.slice(0,10),
+        s:lv?-1:isoSec(v.contentDetails.duration),v:lv?(+(v.liveStreamingDetails||{}).concurrentViewers||0):(+v.statistics.viewCount||0)})).filter(v=>lv||(du==='xl'?v.s>=3600:du==='h2'?v.s>=7200&&v.s<10800:du==='h3'?v.s>=10800:true));
+      if(byv)list.sort((a,b)=>b.v-a.v);
+      h+=`<div class="meta">YouTube：共 ${list.length} 部符合</div>`;
+      if(rg)h+=`<div class="note">頻道國家篩選：原 ${before} 部中，已排除 ${before-afterRg} 部（頻道國家不符或未填寫國家）。</div>`;
+      if(ty==='shortlive')h+=`<div class="note">Shorts 直播篩選：已從直播中過濾出直式比例或含 #shorts 標籤的直播（排除 ${afterRg-filtered.length} 部一般橫式直播）。</div>`;
+      h+=list.map(v=>{const u='https://www.youtube.com/watch?v='+v.id;
+        return `<div class="v"><b>${esc(v.t)}</b><span class="meta">${esc(v.c)}｜${v.at}｜${lv?'🔴 LIVE':fmt(v.s)}｜${v.v.toLocaleString()} ${lv?'人正在觀看':'次觀看'}</span><br>
+        <a href="${u}" target="_blank" rel="noopener">${u}</a> <button class="s" onclick="navigator.clipboard.writeText('${u}');this.textContent='已複製'">複製</button></div>`}).join('');
+    }catch(e){h+=`<div class="note">YouTube API 失敗：${esc(e.message)}（若在線上預覽頁執行，瀏覽器會封鎖；請下載到本機開啟）</div>`;
+      h+=linkRow('YouTube',ytLink(yq,tm,du,byv,lv,rg));}
+  }else{
+    h+=linkRow('YouTube',ytLink(yq,tm,du,byv,lv,rg));
+  }
+  if(lv){
+    const label={now:'直播中模式',shortlive:'Shorts 直播中模式',news:'國際新聞模式',cam:'即時影像模式'}[ty];
+    const extra=ty==='shortlive'?'已自動帶入 #shorts 關鍵字搭配直播篩選。':ty==='news'?'已自動帶入國際新聞關鍵字（world news OR 國際新聞）搭配直播篩選。':ty==='cam'?'即時影像是以「即時影像 live cam」關鍵字搭配直播篩選，屬近似結果。':'';
+    h+=`<div class="note">${label}：已忽略刊登時間與片長。${extra}</div>`;
+  }
+  if(!lv&&['xl','h2','h3'].includes(du))h+=`<div class="note">${$('useapi').checked?'長片長是先取 YouTube「20 分鐘以上」的前 50 部，再依實際長度篩選，符合的部數可能較少；可放寬刊登時間或關鍵字。':'YouTube 網址篩選最長只到「20 分鐘以上」，無法限定 1 小時以上或 2–3 小時；要精準篩選請勾選 API 模式。'}</div>`;
+  if(rg){const nm=$('rg').value==='other'?$('rg2').selectedOptions[0].text:$('rg').selectedOptions[0].text;h+=`<div class="note">地區「${nm}」：${$('useapi').checked?'YouTube API 已套用語言（'+(LANG[rg]||'en')+'）＋頻道所屬國家篩選。':'連結模式只套用語言／地區偏好，屬近似結果；要精準依頻道國家篩選請勾選 API。'}</div>`;}
+  out.innerHTML=h;
+}
+</script>
+</body>
+</html>

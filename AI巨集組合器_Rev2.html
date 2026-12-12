@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI 智慧巨集組合器（網頁版）</title>
+<style>
+:root{--bg:#f8f9fa;--card:#fff;--fg:#202124;--mut:#5f6368;--line:#dadce0;--blue:#1a73e8;--green:#28a745}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#17181a;--card:#222426;--fg:#e8eaed;--mut:#9aa0a6;--line:#3c4043;--blue:#8ab4f8;--green:#5cb85c}}
+:root[data-theme="dark"]{--bg:#17181a;--card:#222426;--fg:#e8eaed;--mut:#9aa0a6;--line:#3c4043;--blue:#8ab4f8;--green:#5cb85c}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font-family:"Microsoft JhengHei","PingFang TC",system-ui,sans-serif;margin:0;padding:16px;line-height:1.6}
+.wrap{max-width:860px;margin:0 auto}
+h1{text-align:center;color:var(--blue);font-size:17px;border-bottom:3px solid var(--blue);padding:12px;margin:0 0 4px}
+.sub{text-align:center;color:var(--blue);font-weight:bold;font-size:15px;margin-bottom:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px;margin-bottom:14px}
+.card h2{font-size:14px;color:var(--blue);margin:0 0 10px}
+label{cursor:pointer}
+input[type=text]{width:100%;padding:8px;border:1px solid var(--line);border-radius:4px;background:var(--bg);color:var(--fg);font-family:inherit}
+button{padding:9px 18px;margin:4px 4px 4px 0;border:none;border-radius:4px;cursor:pointer;background:var(--blue);color:#fff;font-family:inherit;font-size:14px}
+button.g{background:var(--green)}
+button.s{background:transparent;color:var(--blue);border:1px solid var(--line)}
+.item{display:flex;align-items:center;gap:8px;background:var(--bg);border:1px solid var(--line);border-radius:5px;padding:9px;margin:6px 0;flex-wrap:wrap}
+.item span{flex:1;word-break:break-all;min-width:120px}
+.item .x{background:none;color:var(--mut);padding:2px 8px;margin:0}
+#list{max-height:340px;overflow-y:auto}
+.hint{color:var(--mut);font-size:13px}
+textarea{width:100%;height:320px;padding:10px;border:1px solid var(--line);border-radius:4px;background:var(--bg);color:var(--fg);font-family:ui-monospace,Consolas,monospace;font-size:12px;white-space:pre;overflow-x:auto}
+.row{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.ok{color:var(--green);font-size:13px;margin-left:6px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>SOLIDWORKS 智慧巨集平台</h1>
+<div class="sub">AI 智慧巨集組合器（網頁版）<span class="hint" style="font-weight:normal;">・Rev2</span></div>
+
+<div class="card">
+  <h2>① 載入子巨集（.swp）</h2>
+  <div class="row">
+    <button class="s" type="button" onclick="document.getElementById('dir').click()">選擇資料夾</button>
+    <span class="hint">只讀取檔名，不會上傳任何檔案</span>
+  </div>
+  <input type="file" id="dir" webkitdirectory multiple hidden>
+  <div style="margin-top:10px">
+    <label class="hint">巨集資料夾路徑（選填，留空則自動取用目前巨集位置）</label>
+    <input type="text" id="folder" placeholder="C:\">
+  </div>
+</div>
+
+<div class="card">
+  <h2>② 選取巨集 <span class="hint">（未選擇的巨集不會加入控制台）</span></h2>
+  <div id="list"></div>
+</div>
+
+<div class="card">
+  <h2>③ 控制台執行模式（重要）</h2>
+  <label><input type="radio" name="mode" value="multi" checked> 複選模式（輸出類可多選）</label><br>
+  <label><input type="radio" name="mode" value="single"> 單選模式（僅可單獨執行）</label>
+</div>
+
+<div class="card">
+  <h2>④ 產生 AI 智慧巨集</h2>
+  <input type="text" id="name">
+  <div class="row" style="margin-top:8px">
+    <button class="g" type="button" onclick="gen()">確認組合</button>
+    <button class="s" type="button" onclick="copyCode()">複製程式碼</button>
+    <button class="s" type="button" onclick="dl()">下載 .TXT</button>
+    <button class="s" type="button" onclick="resetTool()">清除‑重置</button>
+    <span id="msg" class="ok"></span>
+  </div>
+  <textarea id="out" spellcheck="false" style="margin-top:10px" placeholder="產生的 VBA 程式碼會顯示在這裡…"></textarea>
+  <div class="hint" style="margin-top:8px">貼上方式：1. 全選複製 → 2. SolidWorks → 工具 → 巨集 → 新增 → Visual Basic → 3. 貼上並將模組名稱改為 Module1 → 4. 儲存為 .swp</div>
+</div>
+</div>
+
+<script>
+var files=[];
+function ts(){var d=new Date(),p=n=>String(n).padStart(2,'0');
+ return d.getFullYear()+p(d.getMonth()+1)+p(d.getDate())+'_'+p(d.getHours())+p(d.getMinutes())+p(d.getSeconds());}
+function now(){var d=new Date(),p=n=>String(n).padStart(2,'0');
+ return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+' '+p(d.getHours())+':'+p(d.getMinutes())+':'+p(d.getSeconds());}
+document.getElementById('name').value='AI智慧巨集-'+ts();
+
+var EXCLUDE_KEYWORDS=['核心','router','匯入','main','主控台','控制台'];
+function isValidSwp(n){
+  if(!n.toLowerCase().endsWith('.swp'))return false;
+  var low=n.toLowerCase();
+  return !EXCLUDE_KEYWORDS.some(k=>low.includes(k.toLowerCase()));
+}
+
+document.getElementById('dir').onchange=function(e){
+  var got=[...e.target.files].map(f=>f.name).filter(isValidSwp);
+  if(!got.length){alert('資料夾內找不到有效子巨集！');return;}
+  got.forEach(n=>{if(!files.includes(n))files.push(n);});
+  files.sort();render();
+};
+function render(){
+  document.getElementById('list').innerHTML=files.map((f,i)=>
+   '<div class="item"><input type="checkbox" id="c'+i+'" checked><label for="c'+i+'"><span>'+esc(f)+'</span></label>'+
+   '<button class="x" type="button" onclick="del('+i+')">✕</button></div>').join('')
+   ||'<div class="hint">尚未載入任何子巨集。</div>';
+}
+function del(i){files.splice(i,1);render();}
+function esc(s){return s.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));}
+function sel(){return files.filter((f,i)=>{var c=document.getElementById('c'+i);return c&&c.checked;});}
+
+function gen(){
+  var s=sel();
+  if(!s.length){alert('請至少選擇一個巨集！');return;}
+  var multi=document.querySelector('input[name=mode]:checked').value==='multi';
+  var modeText=multi?'複選模式':'單選模式';
+  var name=document.getElementById('name').value.trim()||('AI智慧巨集-'+ts());
+  var folder=document.getElementById('folder').value.trim().replace(/\\+$/,'');
+  var safe=folder.replace(/\\/g,'\\\\');
+
+  var cases=s.map(f=>
+'        Case "'+f+'"\n'+
+'            targetMacroPath = macroFolder & "'+f+'"\n'+
+'            moduleName = "Module1"\n'+
+'            swRunMacroRet = swApp.RunMacro2(targetMacroPath, moduleName, "main", 0, 0)\n'+
+'            If swRunMacroRet = 0 Then\n'+
+'                swApp.RunMacro2 targetMacroPath, "", "main", 0, 0\n'+
+'            End If').join('\n');
+
+  var code = genIeCode(s,multi,modeText,name,safe,cases);
+  document.getElementById('out').value=code;
+  document.getElementById('msg').textContent='✅ 完成：已組合 '+s.length+' 個巨集（'+modeText+'）';
+}
+
+function genIeCode(s,multi,modeText,name,safe,cases){
+  var h=380+42*s.length;
+  var setAllJs=multi?"function setAll(v){var c=document.getElementsByName('chk');for(var i=0;i<c.length;i++)c[i].checked=v;}":"function setAll(v){}";
+  var onlyOneJs=multi?"":"function onlyOne(el){var c=document.getElementsByName('chk');for(var i=0;i<c.length;i++)if(c[i]!==el)c[i].checked=false;}";
+  var submitJs="function submit(){var s='';var c=document.getElementsByName('chk');for(var i=0;i<c.length;i++)if(c[i].checked)s+=c[i].value+';';document.getElementById('res').value=s;document.title='SUBMIT_OK';}";
+  var allBtns=multi?"<div style='margin:10px 0;'><button onclick='setAll(true)'>全選</button><button onclick='setAll(false)'>全清</button></div>":"";
+  var onlyOneAttr=multi?"":" onclick='onlyOne(this)'";
+
+  var casesIndentFix=s.map(f=>
+'        Case "'+f+'"\n'+
+'            targetMacroPath = macroFolder & "'+f+'"\n'+
+'            moduleName = "Module1"\n'+
+'            swRunMacroRet = swApp.RunMacro2(targetMacroPath, moduleName, "main", 0, 0)\n'+
+'            If swRunMacroRet = 0 Then\n'+
+'                swApp.RunMacro2 targetMacroPath, "", "main", 0, 0\n'+
+'            End If').join('\n');
+
+  var items=s.map(f=>{
+    var d=f.replace(/\.swp$/i,'');
+    return "    htmlDoc = htmlDoc & \"<div class='item'><input type='checkbox' name='chk' value='"+f+"'"+onlyOneAttr+"><label style='flex:1;cursor:pointer;margin-left:8px;'>"+d+"</label></div>\"";
+  }).join('\n');
+
+return"' ==============================================================================\n"+
+"' 巨集名稱："+name+"\n"+
+"' 生成時間："+now()+"\n"+
+"' 產生自：AI巨集組合器 Rev2\n"+
+"' 組合巨集數量："+s.length+" 個\n"+
+"' 執行模式："+modeText+"（IE 網頁版，按「確認執行」後控制台自動隱藏，全部巨集執行完畢即自動關閉離開）\n"+
+"' 注意：本版本依賴 InternetExplorer.Application，若 Windows 已淘汰/停用 IE，\n"+
+"'       執行時會出現自動化錯誤。屆時再請回報，一起研究替代方案。\n"+
+"' ==============================================================================\n"+
+"Option Explicit\n"+
+"Sub main()\n"+
+"    Dim swApp As SldWorks.SldWorks\n"+
+"    Dim swRunMacroRet As Long\n"+
+"    Dim macroFolder As String\n"+
+"    Dim targetMacroPath As String\n"+
+"    Dim moduleName As String\n"+
+"    Dim ieObj As Object\n"+
+"    Dim htmlDoc As String\n"+
+"    Dim selectedList As String\n"+
+"    Dim itemArray() As String\n"+
+"    Dim singleItem As Variant\n"+
+"    Dim i As Long\n"+
+"    Dim isVisible As Boolean\n"+
+"    Set swApp = Application.SldWorks\n"+
+"    If swApp Is Nothing Then Exit Sub\n"+
+"    macroFolder = Left(swApp.GetCurrentMacroPathName, InStrRev(swApp.GetCurrentMacroPathName, \"\\\"))\n"+
+"    If macroFolder = \"\" Then macroFolder = \""+safe+"\\\"\n"+
+"    ' IE 控制台\n"+
+"    Set ieObj = CreateObject(\"InternetExplorer.Application\")\n"+
+"    With ieObj\n"+
+"        .navigate \"about:blank\"\n"+
+"        .Visible = False\n"+
+"        .Width = 580\n"+
+"        .Height = "+h+"\n"+
+"        .Top = 140\n"+
+"        .Left = 280\n"+
+"        .AddressBar = False\n"+
+"        .StatusBar = False\n"+
+"        .ToolBar = False\n"+
+"        .MenuBar = False\n"+
+"        .Resizable = True\n"+
+"    End With\n"+
+"    Do While ieObj.Busy : VBA.DoEvents : Loop\n"+
+"    htmlDoc = \"<html><head><title>"+name+"</title>\" & _\n"+
+"              \"<style>body{font-family:'Microsoft JhengHei';background:#F8F9FA;margin:20px;}\" & _\n"+
+"              \".title{text-align:center;font-weight:bold;color:#1A73E8;font-size:17px;border-bottom:3px solid #1A73E8;padding:12px;margin-bottom:15px;}\" & _\n"+
+"              \".subtitle{text-align:center;font-weight:bold;color:#1A73E8;font-size:15px;margin-top:4px;}\" & _\n"+
+"              \".item{background:white;padding:10px;margin:6px 0;border:1px solid #ddd;border-radius:5px;display:flex;align-items:center;}\" & _\n"+
+"              \"button{padding:10px 20px;margin:5px;border:none;border-radius:4px;cursor:pointer;}</style>\" & _\n"+
+"              \"<script>\" & _\n"+
+"              \""+setAllJs+onlyOneJs+submitJs+"\" & _\n"+
+"              \"</scr\"& \"ipt></head><body>\" & _\n"+
+"              \"<div class='title'>SOLIDWORKS 智慧巨集平台</div>\" & _\n"+
+"              \"<div class='subtitle'>["+name+"]</div>\" & _\n"+
+"              \"<input type='hidden' id='res' value=''>\" & _\n"+
+"              \""+allBtns+"\" & _\n"+
+"              \"<div style='max-height:480px;overflow-y:auto;'>\"\n"+
+items+"\n"+
+"    htmlDoc = htmlDoc & \"</div><div style='text-align:right;margin-top:15px;'><button onclick='submit()' style='background:#28A745;color:white;font-size:15px;font-weight:bold;padding:12px 40px;'>確認執行</button></div></body></html>\"\n"+
+"    ieObj.document.write htmlDoc\n"+
+"    ieObj.document.close\n"+
+"    ieObj.Visible = True\n"+
+"    selectedList = \"\"\n"+
+"    Do\n"+
+"        VBA.DoEvents\n"+
+"        On Error Resume Next\n"+
+"        isVisible = ieObj.Visible\n"+
+"        If Err.Number <> 0 Then Exit Do\n"+
+"        On Error GoTo 0\n"+
+"        If Not isVisible Then Exit Do\n"+
+"        If ieObj.document.Title = \"SUBMIT_OK\" Then\n"+
+"            selectedList = ieObj.document.getElementById(\"res\").Value\n"+
+"            On Error Resume Next\n"+
+"            ieObj.document.Title = \""+name+"\"\n"+
+"            On Error GoTo 0\n"+
+"            If selectedList <> \"\" Then\n"+
+"                ' 按下確認後立即隱藏控制台，避免畫面停留造成誤導\n"+
+"                On Error Resume Next\n"+
+"                ieObj.Visible = False\n"+
+"                On Error GoTo 0\n"+
+"                itemArray = Split(selectedList, \";\")\n"+
+"                For i = LBound(itemArray) To UBound(itemArray) - 1\n"+
+"                    singleItem = itemArray(i)\n"+
+"                    Select Case singleItem\n"+
+casesIndentFix+"\n"+
+"                    End Select\n"+
+"                Next i\n"+
+"                ' 全部執行完畢 → 跳出迴圈，下方會關閉並釋放控制台\n"+
+"                Exit Do\n"+
+"            End If\n"+
+"        End If\n"+
+"    Loop\n"+
+"    On Error Resume Next\n"+
+"    ieObj.Quit\n"+
+"    On Error GoTo 0\n"+
+"    Set ieObj = Nothing\n"+
+"    Set swApp = Nothing\n"+
+"End Sub\n";
+}
+function copyCode(){var t=document.getElementById('out');if(!t.value){gen();}
+ t.select();try{document.execCommand('copy');document.getElementById('msg').textContent='✅ 已複製，可直接貼到 VBA 編輯器';}catch(e){}}
+async function dl(){
+  var t=document.getElementById('out').value;
+  if(!t){gen();t=document.getElementById('out').value;}
+  if(!t)return;
+  var filename=(document.getElementById('name').value||'macro')+'.TXT';
+  if(!window.claude||!window.claude.use){
+    try{
+      var a=document.createElement('a');
+      a.href=URL.createObjectURL(new Blob([t],{type:'text/plain;charset=utf-8'}));
+      a.download=filename;document.body.appendChild(a);a.click();a.remove();
+      document.getElementById('msg').textContent='✅ 已下載：'+filename;
+    }catch(e){
+      document.getElementById('msg').textContent='⚠️ 下載失敗，請改用「複製程式碼」貼到記事本另存為 .TXT。';
+    }
+    return;
+  }
+  try{
+    var downloads=await window.claude.use('downloads');
+    if(!downloads){
+      document.getElementById('msg').textContent='⚠️ 此檢視無法下載，請用「複製程式碼」貼到記事本另存為 .TXT。';
+      return;
+    }
+    await downloads.save({filename:filename,data:t});
+    document.getElementById('msg').textContent='✅ 已下載：'+filename;
+  }catch(e){
+    var code=e&&e.code?e.code:'';
+    if(code==='declined'){document.getElementById('msg').textContent='已取消下載。';}
+    else{document.getElementById('msg').textContent='⚠️ 下載失敗，請改用「複製程式碼」貼到記事本另存為 .TXT。';}
+  }
+}
+function resetTool(){
+  files=[];
+  render();
+  document.getElementById('folder').value='';
+  document.getElementById('name').value='AI智慧巨集-'+ts();
+  document.getElementById('out').value='';
+  document.querySelector('input[name=mode][value=multi]').checked=true;
+  document.getElementById('msg').textContent='🔄 已清除，可重新載入巨集組合下一個。';
+}
+render();
+</script>
+</body>
+</html>

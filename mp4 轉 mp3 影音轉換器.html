@@ -1,0 +1,528 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>MP4 → MP3 影音轉換器</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js"></script>
+<style>
+  :root {
+    --bg: #14171A;
+    --panel: #1B1F24;
+    --panel-raised: #22262C;
+    --line: #2C3138;
+    --amber: #E8A33D;
+    --amber-dim: #8A6626;
+    --green: #5FBF8B;
+    --text: #F2EFE9;
+    --text-muted: #8B9098;
+    --danger: #D9695F;
+    font-family: 'Space Grotesk', system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    height: 100%;
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  body {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 100%;
+    padding: 32px 16px;
+    background-image:
+      radial-gradient(ellipse at top, rgba(232,163,61,0.06), transparent 60%);
+  }
+
+  .console {
+    width: 100%;
+    max-width: 560px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    overflow: hidden;
+    box-shadow: 0 30px 60px -20px rgba(0,0,0,0.6);
+  }
+
+  .console-header {
+    padding: 22px 26px 18px;
+    border-bottom: 1px solid var(--line);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .rec-dot {
+    width: 10px; height: 10px; border-radius: 50%;
+    background: var(--danger);
+    box-shadow: 0 0 10px rgba(217,105,95,0.7);
+    flex-shrink: 0;
+  }
+  .rec-dot.idle { background: #4A4F56; box-shadow: none; }
+  .console-header h1 {
+    font-size: 17px;
+    font-weight: 600;
+    margin: 0;
+    letter-spacing: 0.2px;
+  }
+  .console-header p {
+    margin: 2px 0 0;
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 11.5px;
+    color: var(--text-muted);
+  }
+
+  .body-pad { padding: 26px; }
+
+  /* 拖放/選檔區 */
+  .drop-zone {
+    border: 1.5px dashed var(--line);
+    border-radius: 10px;
+    padding: 30px 20px;
+    text-align: center;
+    cursor: pointer;
+    transition: border-color 0.15s ease, background 0.15s ease;
+    background: var(--panel-raised);
+  }
+  .drop-zone:hover, .drop-zone.drag-over {
+    border-color: var(--amber);
+    background: rgba(232,163,61,0.06);
+  }
+  .drop-zone svg { width: 30px; height: 30px; color: var(--text-muted); margin-bottom: 10px; }
+  .drop-zone .dz-title { font-size: 14px; font-weight: 600; }
+  .drop-zone .dz-sub {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 11px;
+    color: var(--text-muted);
+    margin-top: 6px;
+  }
+  #fileInput { display: none; }
+
+  .file-chip {
+    display: none;
+    align-items: center;
+    gap: 10px;
+    margin-top: 14px;
+    padding: 10px 14px;
+    background: var(--panel-raised);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 12px;
+  }
+  .file-chip.show { display: flex; }
+  .file-chip .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+  .file-chip .size { color: var(--text-muted); flex-shrink: 0; }
+  .file-chip .clear-btn {
+    background: none; border: none; color: var(--text-muted); cursor: pointer;
+    font-size: 15px; line-height: 1; padding: 2px 4px;
+  }
+  .file-chip .clear-btn:hover { color: var(--danger); }
+
+  /* 音質選擇 */
+  .quality-block { margin-top: 22px; }
+  .quality-label {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 11px;
+    color: var(--text-muted);
+    letter-spacing: 0.5px;
+    margin-bottom: 10px;
+  }
+  .quality-options {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+  }
+  .quality-options input { position: absolute; opacity: 0; pointer-events: none; }
+  .quality-options label {
+    display: block;
+    text-align: center;
+    padding: 10px 6px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 12.5px;
+    color: var(--text-muted);
+    transition: all 0.12s ease;
+    position: relative;
+  }
+  .quality-options label .kbps { display: block; font-weight: 600; font-size: 14px; color: var(--text); margin-bottom: 2px; }
+  .quality-options input:checked + label {
+    border-color: var(--amber);
+    background: rgba(232,163,61,0.09);
+    color: var(--amber);
+  }
+  .quality-options input:checked + label .kbps { color: var(--amber); }
+  .quality-options input:focus-visible + label { outline: 2px solid var(--amber); outline-offset: 2px; }
+
+  /* 轉換按鈕 */
+  .convert-btn {
+    width: 100%;
+    margin-top: 22px;
+    padding: 14px;
+    border-radius: 9px;
+    border: none;
+    background: var(--amber);
+    color: #1B1206;
+    font-family: 'Space Grotesk', sans-serif;
+    font-weight: 700;
+    font-size: 14.5px;
+    cursor: pointer;
+    transition: filter 0.12s ease, transform 0.05s ease;
+  }
+  .convert-btn:hover:not(:disabled) { filter: brightness(1.08); }
+  .convert-btn:active:not(:disabled) { transform: scale(0.99); }
+  .convert-btn:disabled {
+    background: var(--panel-raised);
+    color: var(--text-muted);
+    cursor: not-allowed;
+    border: 1px solid var(--line);
+  }
+
+  /* 進度 / VU 顯示 */
+  .progress-wrap { display: none; margin-top: 18px; }
+  .progress-wrap.show { display: block; }
+  .progress-status {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 11.5px;
+    color: var(--text-muted);
+    margin-bottom: 8px;
+    display: flex;
+    justify-content: space-between;
+  }
+  .progress-status .pct { color: var(--amber); }
+  .meter {
+    height: 8px;
+    border-radius: 5px;
+    background: var(--panel-raised);
+    border: 1px solid var(--line);
+    overflow: hidden;
+  }
+  .meter-fill {
+    height: 100%;
+    width: 0%;
+    background: linear-gradient(90deg, var(--green), var(--amber));
+    transition: width 0.2s ease;
+  }
+
+  /* 結果區 */
+  .result {
+    display: none;
+    margin-top: 20px;
+    padding-top: 20px;
+    border-top: 1px solid var(--line);
+  }
+  .result.show { display: block; }
+  .result-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--green);
+    margin-bottom: 12px;
+  }
+  .result audio { width: 100%; height: 34px; }
+  .result audio::-webkit-media-controls-panel { background: var(--panel-raised); }
+
+  .download-btn {
+    display: block;
+    width: 100%;
+    text-align: center;
+    margin-top: 12px;
+    padding: 12px;
+    border-radius: 9px;
+    background: var(--panel-raised);
+    border: 1px solid var(--green);
+    color: var(--green);
+    font-weight: 600;
+    font-size: 13.5px;
+    text-decoration: none;
+  }
+  .download-btn:hover { background: rgba(95,191,139,0.1); }
+
+  .error-box {
+    display: none;
+    margin-top: 16px;
+    padding: 12px 14px;
+    border-radius: 8px;
+    background: rgba(217,105,95,0.08);
+    border: 1px solid var(--danger);
+    color: #F2C9C5;
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 12px;
+    line-height: 1.6;
+  }
+  .error-box.show { display: block; }
+
+  .footnote {
+    margin-top: 18px;
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 10.5px;
+    color: #565B62;
+    line-height: 1.6;
+    text-align: center;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    * { transition: none !important; }
+  }
+</style>
+</head>
+<body>
+
+<div class="console">
+  <div class="console-header">
+    <div class="rec-dot idle" id="recDot"></div>
+    <div>
+      <h1>影音轉換器</h1>
+      <p>MP4 → MP3 · 全程在瀏覽器裡處理,檔案不會上傳到任何伺服器</p>
+    </div>
+  </div>
+
+  <div class="body-pad">
+
+    <div class="drop-zone" id="dropZone">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+        <path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      <div class="dz-title">點擊選擇,或把影片拖到這裡</div>
+      <div class="dz-sub">支援 MP4 / MOV / WEBM 等影音檔</div>
+    </div>
+    <input type="file" id="fileInput" accept="video/*,audio/*">
+
+    <div class="file-chip" id="fileChip">
+      <span class="name" id="fileName"></span>
+      <span class="size" id="fileSize"></span>
+      <button class="clear-btn" id="clearBtn" title="移除檔案">✕</button>
+    </div>
+
+    <div class="quality-block">
+      <div class="quality-label">輸出音質</div>
+      <div class="quality-options">
+        <input type="radio" name="quality" id="q128" value="128">
+        <label for="q128"><span class="kbps">128</span>kbps</label>
+
+        <input type="radio" name="quality" id="q192" value="192">
+        <label for="q192"><span class="kbps">192</span>kbps</label>
+
+        <input type="radio" name="quality" id="q320" value="320" checked>
+        <label for="q320"><span class="kbps">320</span>kbps・優質</label>
+      </div>
+    </div>
+
+    <button class="convert-btn" id="convertBtn" disabled>轉換為 MP3</button>
+
+    <div class="progress-wrap" id="progressWrap">
+      <div class="progress-status">
+        <span id="progressLabel">準備中...</span>
+        <span class="pct" id="progressPct">0%</span>
+      </div>
+      <div class="meter"><div class="meter-fill" id="meterFill"></div></div>
+    </div>
+
+    <div class="error-box" id="errorBox"></div>
+
+    <div class="result" id="result">
+      <div class="result-title">✓ 轉換完成</div>
+      <audio controls id="resultAudio"></audio>
+      <a class="download-btn" id="downloadBtn" download>⬇ 下載 MP3</a>
+    </div>
+
+    <div class="footnote">轉換速度取決於影片長度與裝置效能；長片可能需要一些時間，請保持分頁開啟。</div>
+  </div>
+</div>
+
+<script>
+(function () {
+  const dropZone = document.getElementById('dropZone');
+  const fileInput = document.getElementById('fileInput');
+  const fileChip = document.getElementById('fileChip');
+  const fileName = document.getElementById('fileName');
+  const fileSize = document.getElementById('fileSize');
+  const clearBtn = document.getElementById('clearBtn');
+  const convertBtn = document.getElementById('convertBtn');
+  const progressWrap = document.getElementById('progressWrap');
+  const progressLabel = document.getElementById('progressLabel');
+  const progressPct = document.getElementById('progressPct');
+  const meterFill = document.getElementById('meterFill');
+  const errorBox = document.getElementById('errorBox');
+  const result = document.getElementById('result');
+  const resultAudio = document.getElementById('resultAudio');
+  const downloadBtn = document.getElementById('downloadBtn');
+  const recDot = document.getElementById('recDot');
+
+  let selectedFile = null;
+
+  function formatSize(bytes) {
+    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(0) + ' KB';
+    return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+  }
+
+  function resetResult() {
+    result.classList.remove('show');
+    errorBox.classList.remove('show');
+    errorBox.textContent = '';
+    if (resultAudio.src) {
+      URL.revokeObjectURL(resultAudio.src);
+      resultAudio.removeAttribute('src');
+    }
+  }
+
+  function setFile(file) {
+    if (!file) return;
+    selectedFile = file;
+    fileName.textContent = file.name;
+    fileSize.textContent = formatSize(file.size);
+    fileChip.classList.add('show');
+    convertBtn.disabled = false;
+    resetResult();
+  }
+
+  dropZone.addEventListener('click', () => fileInput.click());
+  fileInput.addEventListener('change', (e) => {
+    if (e.target.files[0]) setFile(e.target.files[0]);
+  });
+
+  ['dragenter', 'dragover'].forEach(evt => {
+    dropZone.addEventListener(evt, (e) => {
+      e.preventDefault();
+      dropZone.classList.add('drag-over');
+    });
+  });
+  ['dragleave', 'drop'].forEach(evt => {
+    dropZone.addEventListener(evt, (e) => {
+      e.preventDefault();
+      dropZone.classList.remove('drag-over');
+    });
+  });
+  dropZone.addEventListener('drop', (e) => {
+    const file = e.dataTransfer.files[0];
+    if (file) setFile(file);
+  });
+
+  clearBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    selectedFile = null;
+    fileInput.value = '';
+    fileChip.classList.remove('show');
+    convertBtn.disabled = true;
+    resetResult();
+  });
+
+  function setProgress(pct, label) {
+    progressWrap.classList.add('show');
+    meterFill.style.width = pct + '%';
+    progressPct.textContent = pct + '%';
+    if (label) progressLabel.textContent = label;
+  }
+
+  function showError(msg) {
+    errorBox.textContent = '⚠ ' + msg;
+    errorBox.classList.add('show');
+    progressWrap.classList.remove('show');
+    recDot.classList.add('idle');
+    convertBtn.disabled = false;
+    convertBtn.textContent = '轉換為 MP3';
+  }
+
+  function floatTo16BitPCM(float32Array) {
+    const out = new Int16Array(float32Array.length);
+    for (let i = 0; i < float32Array.length; i++) {
+      let s = Math.max(-1, Math.min(1, float32Array[i]));
+      out[i] = s < 0 ? s * 0x8000 : s * 0x7FFF;
+    }
+    return out;
+  }
+
+  async function convertToMp3(file, kbps) {
+    setProgress(5, '正在讀取檔案...');
+    const arrayBuffer = await file.arrayBuffer();
+
+    setProgress(15, '正在解碼音訊...');
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    const audioCtx = new AudioCtx();
+    let audioBuffer;
+    try {
+      audioBuffer = await audioCtx.decodeAudioData(arrayBuffer);
+    } catch (err) {
+      throw new Error('無法解碼這個檔案的音訊軌。部分瀏覽器對某些 MP4 編碼支援有限，建議改用 Chrome 或 Edge 試試看。');
+    }
+
+    const channels = Math.min(audioBuffer.numberOfChannels, 2);
+    const sampleRate = audioBuffer.sampleRate;
+
+    setProgress(30, '正在準備編碼器...');
+    const mp3encoder = new lamejs.Mp3Encoder(channels, sampleRate, kbps);
+    const blockSize = 1152;
+    const mp3Data = [];
+
+    const left16 = floatTo16BitPCM(audioBuffer.getChannelData(0));
+    const right16 = channels === 2 ? floatTo16BitPCM(audioBuffer.getChannelData(1)) : null;
+
+    const totalBlocks = Math.ceil(left16.length / blockSize);
+    for (let i = 0; i < left16.length; i += blockSize) {
+      const leftChunk = left16.subarray(i, i + blockSize);
+      let mp3buf;
+      if (channels === 2) {
+        const rightChunk = right16.subarray(i, i + blockSize);
+        mp3buf = mp3encoder.encodeBuffer(leftChunk, rightChunk);
+      } else {
+        mp3buf = mp3encoder.encodeBuffer(leftChunk);
+      }
+      if (mp3buf.length > 0) mp3Data.push(mp3buf);
+
+      if ((i / blockSize) % 200 === 0) {
+        const pct = 30 + Math.round((i / left16.length) * 65);
+        setProgress(Math.min(pct, 95), '正在編碼 MP3...');
+        // 讓瀏覽器有機會更新畫面，避免長片時介面卡住沒反應
+        await new Promise(r => setTimeout(r, 0));
+      }
+    }
+    const finalBuf = mp3encoder.flush();
+    if (finalBuf.length > 0) mp3Data.push(finalBuf);
+
+    audioCtx.close();
+    setProgress(100, '完成！');
+    return new Blob(mp3Data, { type: 'audio/mp3' });
+  }
+
+  convertBtn.addEventListener('click', async () => {
+    if (!selectedFile) return;
+    const kbps = parseInt(document.querySelector('input[name="quality"]:checked').value, 10);
+
+    resetResult();
+    convertBtn.disabled = true;
+    convertBtn.textContent = '轉換中...';
+    recDot.classList.remove('idle');
+    setProgress(0, '準備中...');
+
+    try {
+      const blob = await convertToMp3(selectedFile, kbps);
+      const url = URL.createObjectURL(blob);
+      const outName = selectedFile.name.replace(/\.[^/.]+$/, '') + '.mp3';
+
+      resultAudio.src = url;
+      downloadBtn.href = url;
+      downloadBtn.download = outName;
+      result.classList.add('show');
+      progressWrap.classList.remove('show');
+    } catch (err) {
+      showError(err.message || '轉換過程發生未知錯誤。');
+    } finally {
+      recDot.classList.add('idle');
+      convertBtn.disabled = false;
+      convertBtn.textContent = '轉換為 MP3';
+    }
+  });
+})();
+</script>
+
+</body>
+</html>

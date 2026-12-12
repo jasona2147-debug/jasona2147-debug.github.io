@@ -1,0 +1,2419 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ThermoCAD 3D | 互動式散熱片設計與熱模擬系統</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Three.js & OrbitControls -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <!-- FontAwesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+    
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    },
+                    colors: {
+                        cad: {
+                            bg: '#0b0f19',
+                            panel: '#111827',
+                            card: '#1f2937',
+                            border: '#374151',
+                            accent: '#3b82f6',
+                            accentHover: '#2563eb',
+                            cyan: '#06b6d4',
+                            warning: '#f59e0b',
+                            danger: '#ef4444',
+                            success: '#10b981'
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* 自訂捲軸與工程風格微調 */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #0b0f19;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #374151;
+            border-radius: 3px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #4b5563;
+        }
+        input[type="number"]::-webkit-inner-spin-button,
+        input[type="number"]::-webkit-outer-spin-button {
+            opacity: 1;
+        }
+        .canvas-grid-bg {
+            background-image: 
+                linear-gradient(to right, rgba(55, 65, 81, 0.3) 1px, transparent 1px),
+                linear-gradient(to bottom, rgba(55, 65, 81, 0.3) 1px, transparent 1px);
+            background-size: 16px 16px;
+        }
+        @keyframes pulseEmerald {
+            0%, 100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.45); }
+            50% { box-shadow: 0 0 14px 2px rgba(16, 185, 129, 0.25); }
+        }
+        .winner-glow {
+            animation: pulseEmerald 2.5s infinite;
+        }
+    </style>
+</head>
+<body class="bg-cad-bg text-gray-200 font-sans h-screen flex flex-col overflow-hidden select-none">
+
+    <!-- 頂部工具列 (Header) -->
+    <header class="h-14 bg-cad-panel border-b border-cad-border px-4 flex items-center justify-between shrink-0 z-20">
+        <div class="flex items-center space-x-3">
+            <div class="w-8 h-8 rounded bg-gradient-to-br from-blue-500 to-cyan-400 flex items-center justify-center text-white font-bold shadow-lg shadow-blue-500/20">
+                <i class="fa-solid fa-microchip"></i>
+            </div>
+            <div>
+                <h1 class="text-base font-bold tracking-wide text-white flex items-center gap-2">
+                    ThermoCAD <span class="text-xs font-mono bg-blue-900/60 text-cyan-300 border border-cyan-500/30 px-1.5 py-0.5 rounded">3D CAE v3.0</span>
+                </h1>
+                <p class="text-[11px] text-gray-400 hidden sm:block">互動式散熱片幾何設計與多方案熱模擬比較平台</p>
+            </div>
+        </div>
+
+        <!-- 頂部快捷動作按鈕 -->
+        <div class="flex items-center space-x-2">
+            <div class="hidden xl:flex items-center bg-cad-bg border border-cad-border rounded-lg px-2.5 py-1 text-xs space-x-1.5">
+                <span class="text-gray-400">環溫 $T_{\text{amb}}$:</span>
+                <input type="number" id="ambientTemp" value="25" min="-20" max="70" class="w-11 bg-cad-card border border-gray-600 rounded px-1 py-0.5 font-mono text-cyan-400 text-center focus:outline-none focus:border-blue-500" onchange="updateSimulation()">
+                <span class="text-gray-400">°C</span>
+            </div>
+
+            <!-- 多方案比較快捷鈕 -->
+            <button onclick="generateStandardComparisonMatrix()" class="bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-xs font-semibold px-3 py-2 rounded-lg shadow-md shadow-emerald-900/30 flex items-center gap-1.5 transition cursor-pointer" title="自動模擬側吹、上吹、不同風扇尺寸並突顯最佳方案">
+                <i class="fa-solid fa-code-compare"></i>
+                <span>一鍵多方案比較</span>
+            </button>
+
+            <button onclick="captureCurrentScenario()" class="bg-cad-card hover:bg-gray-700 border border-emerald-500/40 text-emerald-300 text-xs font-medium px-2.5 py-2 rounded-lg flex items-center gap-1.5 transition cursor-pointer" title="將目前設定加入比較列表">
+                <i class="fa-solid fa-camera"></i>
+                <span class="hidden md:inline">加入比較</span>
+                <span id="compareCountBadge" class="bg-emerald-500/20 text-emerald-300 font-mono text-[10px] px-1.5 py-0.2 rounded-full border border-emerald-500/40">0</span>
+            </button>
+
+            <button onclick="autoOptimizeGeometry()" class="bg-gradient-to-r from-blue-600 to-cyan-600 hover:from-blue-500 hover:to-cyan-500 text-white text-xs font-medium px-2.5 py-2 rounded-lg shadow-md flex items-center gap-1.5 transition cursor-pointer">
+                <i class="fa-solid fa-wand-magic-sparkles"></i>
+                <span class="hidden sm:inline">自動最佳化</span>
+            </button>
+
+            <button onclick="exportDesignReport()" class="bg-cad-card hover:bg-gray-700 border border-cad-border text-gray-200 text-xs font-medium px-2.5 py-2 rounded-lg flex items-center gap-1.5 transition cursor-pointer">
+                <i class="fa-solid fa-file-export text-cyan-400"></i>
+                <span class="hidden lg:inline">匯出報告</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- 主工作區 (Main Workspace) -->
+    <div class="flex-1 flex flex-col lg:flex-row overflow-hidden">
+        
+        <!-- 左側參數控制面板 (Left Control Panel - 可捲動) -->
+        <aside class="w-full lg:w-[410px] xl:w-[440px] bg-cad-panel border-r border-cad-border flex flex-col h-1/2 lg:h-full overflow-y-auto shrink-0 z-10">
+            <div class="p-4 space-y-4">
+
+                <!-- 區塊 1: 熱源分佈草圖 (2D 互動網格編輯器) -->
+                <section class="bg-cad-card/60 border border-cad-border rounded-xl p-3.5 shadow-sm">
+                    <div class="flex items-center justify-between mb-2">
+                        <h2 class="text-xs font-bold uppercase tracking-wider text-cyan-400 flex items-center gap-1.5">
+                            <span class="bg-cyan-500/20 text-cyan-300 w-5 h-5 rounded flex items-center justify-center font-mono">1</span>
+                            熱源分佈草圖 (底面俯視圖)
+                        </h2>
+                        <div class="flex items-center gap-1.5">
+                            <button onclick="addNewHeatSource()" class="text-[11px] bg-blue-600/80 hover:bg-blue-500 text-white px-2 py-1 rounded flex items-center gap-1 transition cursor-pointer">
+                                <i class="fa-solid fa-plus"></i> 新增熱源
+                            </button>
+                            <button onclick="resetHeatSources()" class="text-[11px] bg-gray-700 hover:bg-gray-600 text-gray-300 px-2 py-1 rounded transition cursor-pointer" title="重設預設熱源">
+                                <i class="fa-solid fa-rotate-left"></i>
+                            </button>
+                        </div>
+                    </div>
+                    <p class="text-[11px] text-gray-400 mb-2">提示：拖曳移動熱源、拖曳右下角調整大小，或在空白處框選建立新熱源。</p>
+                    
+                    <!-- 2D 互動畫布容器 -->
+                    <div class="relative w-full bg-cad-bg border border-gray-600 rounded-lg overflow-hidden flex items-center justify-center p-2">
+                        <canvas id="sketchCanvas" class="rounded cursor-crosshair touch-none"></canvas>
+                        <div id="sketchCoordsBadge" class="absolute bottom-2 right-2 bg-black/75 text-[10px] font-mono text-gray-300 px-2 py-0.5 rounded pointer-events-none">
+                            X: 0.0, Z: 0.0 mm
+                        </div>
+                    </div>
+                </section>
+
+                <!-- 區塊 2 & 7: 多個接觸熱源溫度與功耗 -->
+                <section class="bg-cad-card/60 border border-cad-border rounded-xl p-3.5 shadow-sm">
+                    <div class="flex items-center justify-between mb-2">
+                        <h2 class="text-xs font-bold uppercase tracking-wider text-cyan-400 flex items-center gap-1.5">
+                            <span class="bg-cyan-500/20 text-cyan-300 w-5 h-5 rounded flex items-center justify-center font-mono">2&7</span>
+                            熱源目標溫度 & 功耗設定
+                        </h2>
+                        <div class="text-xs font-mono bg-red-950/60 border border-red-500/40 text-red-300 px-2 py-0.5 rounded">
+                            總功耗: <span id="totalPowerDisplay" class="font-bold text-white">90</span> W
+                        </div>
+                    </div>
+                    
+                    <!-- 動態熱源列表 -->
+                    <div id="heatSourceList" class="space-y-2 max-h-52 overflow-y-auto pr-1">
+                        <!-- 由 JS 動態生成 -->
+                    </div>
+                </section>
+
+                <!-- 區塊 3: Heatsink 尺寸 (長、寬、高) 與自動幾何 -->
+                <section class="bg-cad-card/60 border border-cad-border rounded-xl p-3.5 shadow-sm">
+                    <div class="flex items-center justify-between mb-2">
+                        <h2 class="text-xs font-bold uppercase tracking-wider text-cyan-400 flex items-center gap-1.5">
+                            <span class="bg-cyan-500/20 text-cyan-300 w-5 h-5 rounded flex items-center justify-center font-mono">3</span>
+                            Heatsink 外形尺寸 (L × W × H)
+                        </h2>
+                        <label class="flex items-center gap-1.5 text-[11px] text-gray-300 cursor-pointer">
+                            <input type="checkbox" id="autoGeomCheck" checked class="rounded bg-gray-700 border-gray-500 text-blue-500 focus:ring-0" onchange="toggleManualGeom()">
+                            自動計算鰭片
+                        </label>
+                    </div>
+
+                    <div class="grid grid-cols-3 gap-2 mb-2.5">
+                        <div class="bg-cad-bg p-2 rounded-lg border border-gray-700">
+                            <label class="block text-[10px] text-gray-400 mb-0.5">總長度 L (X軸)</label>
+                            <div class="flex items-center">
+                                <input type="number" id="hsLength" value="100" min="20" max="400" step="1" class="w-full bg-transparent font-mono text-sm text-white font-semibold focus:outline-none" onchange="onDimensionChange()">
+                                <span class="text-[10px] text-gray-500 ml-1">mm</span>
+                            </div>
+                        </div>
+                        <div class="bg-cad-bg p-2 rounded-lg border border-gray-700">
+                            <label class="block text-[10px] text-gray-400 mb-0.5">總寬度 W (Z軸)</label>
+                            <div class="flex items-center">
+                                <input type="number" id="hsWidth" value="100" min="20" max="400" step="1" class="w-full bg-transparent font-mono text-sm text-white font-semibold focus:outline-none" onchange="onDimensionChange()">
+                                <span class="text-[10px] text-gray-500 ml-1">mm</span>
+                            </div>
+                        </div>
+                        <div class="bg-cad-bg p-2 rounded-lg border border-gray-700">
+                            <label class="block text-[10px] text-gray-400 mb-0.5">總高度 H (Y軸)</label>
+                            <div class="flex items-center">
+                                <input type="number" id="hsHeight" value="45" min="10" max="200" step="1" class="w-full bg-transparent font-mono text-sm text-white font-semibold focus:outline-none" onchange="onDimensionChange()">
+                                <span class="text-[10px] text-gray-500 ml-1">mm</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 內部幾何細節 -->
+                    <div id="geomDetailPanel" class="grid grid-cols-3 gap-2 pt-2 border-t border-gray-700/70 text-xs">
+                        <div>
+                            <label class="block text-[10px] text-gray-400">底板厚度 (mm)</label>
+                            <input type="number" id="baseThickness" value="5.0" min="1.5" max="25" step="0.5" disabled class="w-full mt-0.5 bg-cad-bg/70 border border-gray-700 rounded px-2 py-1 font-mono text-cyan-300 disabled:opacity-75" onchange="updateSimulation()">
+                        </div>
+                        <div>
+                            <label class="block text-[10px] text-gray-400">鰭片數量 (片)</label>
+                            <input type="number" id="finCount" value="22" min="3" max="120" step="1" disabled class="w-full mt-0.5 bg-cad-bg/70 border border-gray-700 rounded px-2 py-1 font-mono text-cyan-300 disabled:opacity-75" onchange="updateSimulation()">
+                        </div>
+                        <div>
+                            <label class="block text-[10px] text-gray-400">鰭片厚度 (mm)</label>
+                            <input type="number" id="finThickness" value="1.2" min="0.3" max="5.0" step="0.1" disabled class="w-full mt-0.5 bg-cad-bg/70 border border-gray-700 rounded px-2 py-1 font-mono text-cyan-300 disabled:opacity-75" onchange="updateSimulation()">
+                        </div>
+                    </div>
+                </section>
+
+                <!-- 區塊 4 & 5: 風流方向 & 冷卻模式 -->
+                <section class="bg-cad-card/60 border border-cad-border rounded-xl p-3.5 shadow-sm space-y-3">
+                    <div>
+                        <h2 class="text-xs font-bold uppercase tracking-wider text-cyan-400 flex items-center gap-1.5 mb-2">
+                            <span class="bg-cyan-500/20 text-cyan-300 w-5 h-5 rounded flex items-center justify-center font-mono">5</span>
+                            冷卻散熱模式 (Cooling Mode)
+                        </h2>
+                        <div class="grid grid-cols-2 gap-2">
+                            <button type="button" id="btnActiveFan" onclick="setCoolingMode('active')" class="py-2 px-3 rounded-lg border text-xs font-medium flex items-center justify-center gap-2 transition cursor-pointer bg-blue-600/20 border-blue-500 text-white shadow-sm">
+                                <i class="fa-solid fa-fan fa-spin text-cyan-400"></i>
+                                有風扇 (強制對流)
+                            </button>
+                            <button type="button" id="btnPassive" onclick="setCoolingMode('passive')" class="py-2 px-3 rounded-lg border text-xs font-medium flex items-center justify-center gap-2 transition cursor-pointer bg-cad-bg border-gray-700 text-gray-400 hover:text-gray-200">
+                                <i class="fa-solid fa-fire-flame-curved text-orange-400"></i>
+                                無風扇 (自然對流)
+                            </button>
+                        </div>
+                    </div>
+
+                    <div id="airflowSection">
+                        <h2 class="text-xs font-bold uppercase tracking-wider text-cyan-400 flex items-center gap-1.5 mb-2">
+                            <span class="bg-cyan-500/20 text-cyan-300 w-5 h-5 rounded flex items-center justify-center font-mono">4</span>
+                            風扇安裝位置與風流方向
+                        </h2>
+                        <div class="grid grid-cols-3 gap-1.5 text-xs">
+                            <button type="button" data-dir="+X" onclick="setAirflowDir('+X')" class="dir-btn py-1.5 px-2 rounded border border-blue-500 bg-blue-600/20 text-white font-mono cursor-pointer">+X 側邊吹</button>
+                            <button type="button" data-dir="-X" onclick="setAirflowDir('-X')" class="dir-btn py-1.5 px-2 rounded border border-gray-700 bg-cad-bg text-gray-400 font-mono cursor-pointer">-X 側邊吹</button>
+                            <button type="button" data-dir="+Z" onclick="setAirflowDir('+Z')" class="dir-btn py-1.5 px-2 rounded border border-gray-700 bg-cad-bg text-gray-400 font-mono cursor-pointer">+Z 側邊吹</button>
+                            <button type="button" data-dir="-Z" onclick="setAirflowDir('-Z')" class="dir-btn py-1.5 px-2 rounded border border-gray-700 bg-cad-bg text-gray-400 font-mono cursor-pointer">-Z 側邊吹</button>
+                            <button type="button" data-dir="TOP" onclick="setAirflowDir('TOP')" class="dir-btn col-span-2 py-1.5 px-2 rounded border border-gray-700 bg-cad-bg text-gray-400 font-mono cursor-pointer">
+                                <i class="fa-solid fa-arrow-down mr-1"></i>上面下吹 (Top-Down)
+                            </button>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- 區塊 8: 風扇尺寸與規格 -->
+                <section id="fanConfigSection" class="bg-cad-card/60 border border-cad-border rounded-xl p-3.5 shadow-sm transition-all">
+                    <div class="flex items-center justify-between mb-2">
+                        <h2 class="text-xs font-bold uppercase tracking-wider text-cyan-400 flex items-center gap-1.5">
+                            <span class="bg-cyan-500/20 text-cyan-300 w-5 h-5 rounded flex items-center justify-center font-mono">8</span>
+                            風扇尺寸與風量規格
+                        </h2>
+                        <select id="fanPresetSelect" onchange="applyFanPreset()" class="bg-cad-bg border border-gray-600 rounded px-2 py-1 text-[11px] text-cyan-300 focus:outline-none">
+                            <option value="40x40x10">40×40×10 mm (小型)</option>
+                            <option value="60x60x15">60×60×15 mm (標準)</option>
+                            <option value="80x80x25">80×80×25 mm (主流)</option>
+                            <option value="92x92x25" selected>92×92×25 mm (塔扇)</option>
+                            <option value="120x120x25">120×120×25 mm (大型)</option>
+                            <option value="custom">自訂尺寸...</option>
+                        </select>
+                    </div>
+
+                    <div class="grid grid-cols-3 gap-2 mb-2.5">
+                        <div class="bg-cad-bg p-1.5 rounded border border-gray-700">
+                            <label class="block text-[10px] text-gray-400">風扇邊長 (mm)</label>
+                            <input type="number" id="fanSize" value="92" min="20" max="250" class="w-full bg-transparent font-mono text-xs text-white focus:outline-none" onchange="onFanCustomChange()">
+                        </div>
+                        <div class="bg-cad-bg p-1.5 rounded border border-gray-700">
+                            <label class="block text-[10px] text-gray-400">風扇厚度 (mm)</label>
+                            <input type="number" id="fanDepth" value="25" min="5" max="60" class="w-full bg-transparent font-mono text-xs text-white focus:outline-none" onchange="onFanCustomChange()">
+                        </div>
+                        <div class="bg-cad-bg p-1.5 rounded border border-gray-700">
+                            <label class="block text-[10px] text-gray-400">風量 (CFM)</label>
+                            <input type="number" id="fanCFM" value="42" min="2" max="250" class="w-full bg-transparent font-mono text-xs text-cyan-400 font-bold focus:outline-none" onchange="updateSimulation()">
+                        </div>
+                    </div>
+
+                    <div>
+                        <div class="flex justify-between text-[11px] text-gray-400 mb-1">
+                            <span>風扇風量調節 (CFM)</span>
+                            <span class="font-mono text-cyan-300"><span id="cfmSliderLabel">42</span> CFM (<span id="airflowVelLabel">2.8</span> m/s)</span>
+                        </div>
+                        <input type="range" id="fanCFMSlider" min="3" max="150" value="42" class="w-full accent-cyan-400 cursor-pointer" oninput="syncFanSlider(this.value)">
+                    </div>
+                </section>
+
+                <!-- 區塊 6: Heatsink 材質 -->
+                <section class="bg-cad-card/60 border border-cad-border rounded-xl p-3.5 shadow-sm">
+                    <h2 class="text-xs font-bold uppercase tracking-wider text-cyan-400 flex items-center gap-1.5 mb-2.5">
+                        <span class="bg-cyan-500/20 text-cyan-300 w-5 h-5 rounded flex items-center justify-center font-mono">6</span>
+                        Heatsink 散熱材質
+                    </h2>
+                    <div class="grid grid-cols-1 gap-2" id="materialOptions">
+                        <label class="flex items-center justify-between p-2 rounded-lg border border-blue-500 bg-blue-600/15 cursor-pointer transition">
+                            <div class="flex items-center gap-2.5">
+                                <input type="radio" name="hsMaterial" value="al6063" checked class="text-blue-500 focus:ring-0" onchange="updateSimulation()">
+                                <span class="w-3.5 h-3.5 rounded-full bg-gradient-to-br from-gray-200 to-gray-400 border border-gray-500"></span>
+                                <div>
+                                    <div class="text-xs font-medium text-white">鋁合金 6063-T5 (擠型首選)</div>
+                                    <div class="text-[10px] text-gray-400">密度 2.70 g/cm³ · 易加工成型</div>
+                                </div>
+                            </div>
+                            <span class="font-mono text-xs text-cyan-300">201 W/m·K</span>
+                        </label>
+
+                        <label class="flex items-center justify-between p-2 rounded-lg border border-gray-700 bg-cad-bg hover:border-gray-600 cursor-pointer transition">
+                            <div class="flex items-center gap-2.5">
+                                <input type="radio" name="hsMaterial" value="al6061" class="text-blue-500 focus:ring-0" onchange="updateSimulation()">
+                                <span class="w-3.5 h-3.5 rounded-full bg-gradient-to-br from-slate-300 to-slate-500 border border-gray-500"></span>
+                                <div>
+                                    <div class="text-xs font-medium text-white">鋁合金 6061-T6 (高強度 CNC)</div>
+                                    <div class="text-[10px] text-gray-400">密度 2.70 g/cm³ · 結構剛性高</div>
+                                </div>
+                            </div>
+                            <span class="font-mono text-xs text-cyan-300">167 W/m·K</span>
+                        </label>
+
+                        <label class="flex items-center justify-between p-2 rounded-lg border border-gray-700 bg-cad-bg hover:border-gray-600 cursor-pointer transition">
+                            <div class="flex items-center gap-2.5">
+                                <input type="radio" name="hsMaterial" value="copper" class="text-blue-500 focus:ring-0" onchange="updateSimulation()">
+                                <span class="w-3.5 h-3.5 rounded-full bg-gradient-to-br from-orange-300 to-amber-700 border border-orange-500"></span>
+                                <div>
+                                    <div class="text-xs font-medium text-white">純銅 C11000 (極致導熱)</div>
+                                    <div class="text-[10px] text-gray-400">密度 8.96 g/cm³ · 均溫速度最快</div>
+                                </div>
+                            </div>
+                            <span class="font-mono text-xs text-amber-400">398 W/m·K</span>
+                        </label>
+
+                        <label class="flex items-center justify-between p-2 rounded-lg border border-gray-700 bg-cad-bg hover:border-gray-600 cursor-pointer transition">
+                            <div class="flex items-center gap-2.5">
+                                <input type="radio" name="hsMaterial" value="hybrid" class="text-blue-500 focus:ring-0" onchange="updateSimulation()">
+                                <span class="w-3.5 h-3.5 rounded-full bg-gradient-to-b from-gray-300 via-gray-300 to-amber-600 border border-gray-400"></span>
+                                <div>
+                                    <div class="text-xs font-medium text-white">銅底 + 鋁鰭複合結構 (Hybrid)</div>
+                                    <div class="text-[10px] text-gray-400">兼顧低擴散熱阻與輕量化成本</div>
+                                </div>
+                            </div>
+                            <span class="font-mono text-xs text-emerald-400">398 / 201</span>
+                        </label>
+                    </div>
+                </section>
+
+            </div>
+        </aside>
+
+        <!-- 右側主視窗：3D 視圖、多方案比較面板與即時熱分析儀表板 -->
+        <main class="flex-1 flex flex-col h-1/2 lg:h-full relative bg-[#080b12] overflow-hidden">
+            
+            <!-- 3D 渲染畫布區域 -->
+            <div id="threeContainer" class="flex-1 relative w-full h-full overflow-hidden">
+                <!-- 3D 視角與顯示模式懸浮工具列 (左上角) -->
+                <div class="absolute top-3 left-3 z-10 flex flex-wrap items-center gap-2">
+                    <!-- 視角切換 -->
+                    <div class="bg-cad-panel/90 backdrop-blur border border-cad-border rounded-lg p-1 flex items-center gap-1 shadow-lg">
+                        <button onclick="setCameraView('iso')" class="px-2.5 py-1 text-xs rounded hover:bg-gray-700 text-gray-200 transition cursor-pointer" title="等角視圖">
+                            <i class="fa-solid fa-cube text-cyan-400 mr-1"></i>等角
+                        </button>
+                        <button onclick="setCameraView('top')" class="px-2.5 py-1 text-xs rounded hover:bg-gray-700 text-gray-200 transition cursor-pointer" title="俯視圖">俯視</button>
+                        <button onclick="setCameraView('side')" class="px-2.5 py-1 text-xs rounded hover:bg-gray-700 text-gray-200 transition cursor-pointer" title="側視圖">側視</button>
+                        <button onclick="setCameraView('bottom')" class="px-2.5 py-1 text-xs rounded hover:bg-gray-700 text-gray-200 transition cursor-pointer" title="仰視底部熱源">底視</button>
+                    </div>
+
+                    <!-- 著色模式切換 (材質原色 vs 熱分佈雲圖) -->
+                    <div class="bg-cad-panel/90 backdrop-blur border border-cad-border rounded-lg p-1 flex items-center gap-1 shadow-lg">
+                        <button id="btnModeMaterial" onclick="setRenderMode('material')" class="px-2.5 py-1 text-xs rounded bg-blue-600 text-white font-medium transition cursor-pointer">
+                            <i class="fa-solid fa-layer-group mr-1"></i>材質視圖
+                        </button>
+                        <button id="btnModeThermal" onclick="setRenderMode('thermal')" class="px-2.5 py-1 text-xs rounded hover:bg-gray-700 text-gray-300 font-medium transition cursor-pointer">
+                            <i class="fa-solid fa-temperature-three-quarters text-orange-400 mr-1"></i>溫度雲圖
+                        </button>
+                    </div>
+
+                    <!-- 顯示/收合多方案比較面板按鈕 -->
+                    <button id="btnToggleCompareDrawer" onclick="toggleComparisonDrawer()" class="bg-cad-panel/95 hover:bg-gray-800 backdrop-blur border border-emerald-500/50 text-emerald-300 px-3 py-1.5 rounded-lg text-xs font-semibold shadow-lg flex items-center gap-1.5 transition cursor-pointer">
+                        <i class="fa-solid fa-ranking-star text-emerald-400"></i>
+                        <span>多方案比較表</span>
+                        <span id="drawerCountChip" class="bg-emerald-500/25 text-emerald-200 font-mono text-[10px] px-1.5 rounded">0</span>
+                    </button>
+                </div>
+
+                <!-- 溫度雲圖色階圖例 (僅在溫度雲圖模式顯示) -->
+                <div id="thermalLegend" class="hidden absolute top-14 left-3 z-10 bg-cad-panel/90 backdrop-blur border border-cad-border rounded-lg p-2.5 shadow-lg w-48">
+                    <div class="text-[11px] font-semibold text-gray-200 mb-1.5 flex justify-between">
+                        <span>溫度分佈雲圖 (°C)</span>
+                        <i class="fa-solid fa-fire text-red-400"></i>
+                    </div>
+                    <div class="h-2.5 w-full rounded bg-gradient-to-r from-blue-600 via-cyan-400 via-emerald-400 via-yellow-400 to-red-600"></div>
+                    <div class="flex justify-between font-mono text-[10px] text-gray-300 mt-1">
+                        <span id="legendMinTemp">25°C</span>
+                        <span id="legendMidTemp">55°C</span>
+                        <span id="legendMaxTemp">85°C</span>
+                    </div>
+                </div>
+
+                <!-- 3D 操作說明與尺寸標示 (右上角) -->
+                <div class="hidden sm:block absolute top-3 right-3 z-10 bg-cad-panel/85 backdrop-blur border border-cad-border rounded-lg px-3 py-2 text-[11px] text-gray-300 shadow-lg pointer-events-none">
+                    <div class="font-mono text-cyan-400 font-semibold mb-0.5" id="hudDimLabel">100 × 100 × 45 mm | 22 Fins</div>
+                    <div class="text-gray-400 text-[10px]" id="hudFanLabel">側吹風扇 (+X) · 92×92×25 mm</div>
+                </div>
+            </div>
+
+            <!-- 多方案模擬比較面板 (Multi-Scenario Comparison Drawer - 好的用顏色突顯) -->
+            <div id="comparisonDrawer" class="hidden bg-cad-panel/95 backdrop-blur-md border-t-2 border-emerald-500/60 p-3 sm:px-4 sm:py-3 shrink-0 z-10 max-h-64 overflow-y-auto shadow-2xl">
+                <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+                    <div class="flex items-center gap-2">
+                        <span class="w-6 h-6 rounded-md bg-emerald-500/20 border border-emerald-500/50 text-emerald-400 flex items-center justify-center text-xs">
+                            <i class="fa-solid fa-trophy"></i>
+                        </span>
+                        <div>
+                            <h3 class="text-xs sm:text-sm font-bold text-white flex items-center gap-2">
+                                多方案散熱效能比較分析 (側邊風扇 vs. 上面風扇 vs. 風扇尺寸差異)
+                            </h3>
+                            <p class="text-[11px] text-gray-400">系統自動評估並以<span class="text-emerald-400 font-semibold">翠綠色發光標記</span>突顯最低溫與最低熱阻最佳方案；點擊任一方案可即時載入 3D 檢視。</p>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-1.5">
+                        <button onclick="generateStandardComparisonMatrix()" class="bg-emerald-600/85 hover:bg-emerald-500 text-white text-[11px] font-medium px-2.5 py-1 rounded transition cursor-pointer flex items-center gap-1">
+                            <i class="fa-solid fa-arrows-rotate"></i> 重新產生標準對比組
+                        </button>
+                        <button onclick="captureCurrentScenario()" class="bg-blue-600/80 hover:bg-blue-500 text-white text-[11px] font-medium px-2.5 py-1 rounded transition cursor-pointer flex items-center gap-1">
+                            <i class="fa-solid fa-plus"></i> 加入目前配置
+                        </button>
+                        <button onclick="clearComparisonScenarios()" class="bg-gray-700 hover:bg-gray-600 text-gray-300 text-[11px] px-2 py-1 rounded transition cursor-pointer" title="清空比較列表">
+                            <i class="fa-solid fa-trash-can"></i>
+                        </button>
+                        <button onclick="toggleComparisonDrawer(false)" class="text-gray-400 hover:text-white px-1.5 py-1 cursor-pointer" title="收合面板">
+                            <i class="fa-solid fa-chevron-down"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 比較卡片網格 (Responsive Cards with Winner Color Highlighting) -->
+                <div id="comparisonGrid" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-2.5">
+                    <!-- 由 JS 動態產生比較方案卡片 -->
+                </div>
+            </div>
+
+            <!-- 底部即時熱傳模擬分析儀表板 (Bottom Engineering Dashboard) -->
+            <div class="bg-cad-panel border-t border-cad-border p-3 sm:p-4 shrink-0 z-10">
+                <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-2.5 mb-2.5">
+                    <!-- 指標 1: 系統總熱阻 -->
+                    <div class="bg-cad-bg border border-cad-border rounded-lg p-2.5">
+                        <div class="text-[11px] text-gray-400 flex items-center justify-between">
+                            <span>系統等效熱阻 $R_{\text{th}}$</span>
+                            <i class="fa-solid fa-wave-square text-cyan-500"></i>
+                        </div>
+                        <div class="text-base sm:text-lg font-mono font-bold text-white mt-0.5">
+                            <span id="resRth">0.48</span> <span class="text-xs font-normal text-gray-400">°C/W</span>
+                        </div>
+                    </div>
+
+                    <!-- 指標 2: 最高預測接面溫度 -->
+                    <div class="bg-cad-bg border border-cad-border rounded-lg p-2.5">
+                        <div class="text-[11px] text-gray-400 flex items-center justify-between">
+                            <span>最高預測溫度 $T_{\text{max}}$</span>
+                            <i class="fa-solid fa-temperature-high text-orange-500"></i>
+                        </div>
+                        <div class="text-base sm:text-lg font-mono font-bold text-emerald-400 mt-0.5" id="resMaxTempBox">
+                            <span id="resMaxTemp">68.2</span> <span class="text-xs font-normal text-gray-400">°C</span>
+                        </div>
+                    </div>
+
+                    <!-- 指標 3: 總散熱表面積 -->
+                    <div class="bg-cad-bg border border-cad-border rounded-lg p-2.5">
+                        <div class="text-[11px] text-gray-400 flex items-center justify-between">
+                            <span>總散熱面積 $A_{\text{total}}$</span>
+                            <i class="fa-solid fa-maximize text-blue-400"></i>
+                        </div>
+                        <div class="text-base sm:text-lg font-mono font-bold text-white mt-0.5">
+                            <span id="resArea">1850</span> <span class="text-xs font-normal text-gray-400">cm²</span>
+                        </div>
+                    </div>
+
+                    <!-- 指標 4: 預估總重量 -->
+                    <div class="bg-cad-bg border border-cad-border rounded-lg p-2.5">
+                        <div class="text-[11px] text-gray-400 flex items-center justify-between">
+                            <span>散熱器淨重 (含底板)</span>
+                            <i class="fa-solid fa-weight-hanging text-purple-400"></i>
+                        </div>
+                        <div class="text-base sm:text-lg font-mono font-bold text-white mt-0.5">
+                            <span id="resWeight">412</span> <span class="text-xs font-normal text-gray-400">g</span>
+                        </div>
+                    </div>
+
+                    <!-- 指標 5: 鰭片間距與效率 -->
+                    <div class="bg-cad-bg border border-cad-border rounded-lg p-2.5">
+                        <div class="text-[11px] text-gray-400 flex items-center justify-between">
+                            <span>鰭片間距 / 效率 $\eta_f$</span>
+                            <i class="fa-solid fa-bars-staggered text-teal-400"></i>
+                        </div>
+                        <div class="text-sm sm:text-base font-mono font-bold text-cyan-300 mt-0.5">
+                            <span id="resPitch">3.4</span> mm · <span id="resFinEff">91</span>%
+                        </div>
+                    </div>
+
+                    <!-- 指標 6: 散熱評估狀態 -->
+                    <div id="statusCard" class="bg-emerald-950/40 border border-emerald-500/40 rounded-lg p-2.5 flex flex-col justify-between">
+                        <div class="text-[11px] text-emerald-300 flex items-center justify-between">
+                            <span>熱設計驗證狀態</span>
+                            <i id="statusIcon" class="fa-solid fa-circle-check text-emerald-400"></i>
+                        </div>
+                        <div id="statusText" class="text-sm font-bold text-emerald-400 mt-0.5">
+                            PASS (安全餘裕充足)
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 各熱源獨立溫度評估與工程建議列 -->
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-cad-bg/80 border border-gray-800 rounded-lg px-3 py-2 text-xs">
+                    <div id="perSourceResults" class="flex flex-wrap items-center gap-3 font-mono">
+                        <!-- 動態顯示各熱源預測溫度 -->
+                    </div>
+                    <div id="engineeringAdvice" class="text-cyan-300/90 flex items-center gap-1.5 text-[11px]">
+                        <i class="fa-solid fa-lightbulb text-amber-400"></i>
+                        <span>幾何參數處於最佳對流區間。</span>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <!-- 自訂訊息提示框 (取代 alert) -->
+    <div id="customModal" class="hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-cad-panel border border-cad-border rounded-xl max-w-lg w-full p-5 shadow-2xl">
+            <div class="flex items-center justify-between border-b border-gray-700 pb-3 mb-3">
+                <h3 id="modalTitle" class="text-base font-bold text-white flex items-center gap-2">
+                    <i class="fa-solid fa-file-code text-cyan-400"></i>
+                    <span>設計規格報告</span>
+                </h3>
+                <button onclick="closeModal()" class="text-gray-400 hover:text-white cursor-pointer">
+                    <i class="fa-solid fa-xmark text-lg"></i>
+                </button>
+            </div>
+            <pre id="modalContent" class="bg-cad-bg border border-gray-700 rounded-lg p-3 text-xs font-mono text-gray-200 max-h-80 overflow-y-auto whitespace-pre-wrap"></pre>
+            <div class="mt-4 flex justify-end gap-2">
+                <button onclick="copyReportText()" class="bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium px-4 py-2 rounded-lg flex items-center gap-1.5 cursor-pointer">
+                    <i class="fa-solid fa-copy"></i> 複製報告內容
+                </button>
+                <button onclick="closeModal()" class="bg-gray-700 hover:bg-gray-600 text-gray-200 text-xs font-medium px-4 py-2 rounded-lg cursor-pointer">
+                    關閉
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 核心應用程式邏輯 -->
+    <script>
+        /**
+         * ============================================================================
+         * 1. 全域狀態管理 (Application State)
+         * ============================================================================
+         */
+        const state = {
+            ambientTemp: 25,
+            hs: {
+                length: 100,       // X 軸長度 (mm)
+                width: 100,        // Z 軸寬度 (mm)
+                height: 45,        // Y 軸總高度 (mm)
+                baseThickness: 5.0,// 底板厚度 (mm)
+                finCount: 22,      // 鰭片數量
+                finThickness: 1.2, // 鰭片厚度 (mm)
+                autoGeometry: true
+            },
+            cooling: {
+                mode: 'active',    // 'active' (有風扇) | 'passive' (無風扇)
+                direction: '+X',   // '+X', '-X', '+Z', '-Z', 'TOP'
+                fanSize: 92,       // 風扇邊長 (mm)
+                fanDepth: 25,      // 風扇厚度 (mm)
+                fanCFM: 42         // 風扇風量 (CFM)
+            },
+            material: 'al6063',    // 'al6063', 'al6061', 'copper', 'hybrid'
+            renderMode: 'material',// 'material' | 'thermal'
+            // 熱源陣列：x, z 為相對於底面中心的座標 (mm)，w, d 為 X 與 Z 方向尺寸 (mm)
+            heatSources: [
+                { id: 1, name: 'CPU 主晶片', x: -8, z: 0, w: 32, d: 32, targetTemp: 85, power: 65, color: '#ef4444' },
+                { id: 2, name: 'VRM 供電模組', x: 26, z: -15, w: 16, d: 45, targetTemp: 95, power: 25, color: '#f97316' }
+            ],
+            nextSourceId: 3,
+            selectedSourceId: 1,
+            simResults: {},
+            // 多方案比較狀態
+            comparisonScenarios: [],
+            activeScenarioId: null
+        };
+
+        // 材質物理資料庫
+        const MATERIALS = {
+            al6063: { name: '鋁合金 6063-T5', kBase: 201, kFin: 201, density: 2.70, colorBase: 0xd4d8de, colorFin: 0xe2e6ec, metalness: 0.82, roughness: 0.28 },
+            al6061: { name: '鋁合金 6061-T6', kBase: 167, kFin: 167, density: 2.70, colorBase: 0xbcc3cc, colorFin: 0xcbd2db, metalness: 0.80, roughness: 0.32 },
+            copper: { name: '純銅 C11000',    kBase: 398, kFin: 398, density: 8.96, colorBase: 0xd97742, colorFin: 0xe38652, metalness: 0.88, roughness: 0.22 },
+            hybrid: { name: '銅底鋁鰭複合',    kBase: 398, kFin: 201, density: 4.10, colorBase: 0xd97742, colorFin: 0xe2e6ec, metalness: 0.85, roughness: 0.25 }
+        };
+
+        const SOURCE_PALETTE = ['#ef4444', '#f97316', '#eab308', '#ec4899', '#8b5cf6', '#06b6d4'];
+
+        /**
+         * ============================================================================
+         * 5. 熱傳工程物理計算引擎 (Heat Transfer Physics Engine - 支援單方案與多方案批次模擬)
+         * ============================================================================
+         */
+        function evaluateThermalConfig(cfg) {
+            const amb = cfg.ambientTemp;
+            const mat = MATERIALS[cfg.material];
+
+            // 幾何尺寸轉換為公尺 (SI 單位制)
+            const L = cfg.hs.length / 1000;
+            const W = cfg.hs.width / 1000;
+            const H = cfg.hs.height / 1000;
+            const tBase = Math.min(H * 0.6, cfg.hs.baseThickness / 1000);
+            const Hfin = Math.max(0.002, H - tBase);
+            const N = cfg.hs.finCount;
+            const tFin = cfg.hs.finThickness / 1000;
+
+            const dir = cfg.cooling.direction;
+            const isXFlow = (dir === '+X' || dir === '-X');
+            const isTopFlow = (dir === 'TOP');
+            const span = isXFlow ? W : L;     // 鰭片陣列排列寬度
+            const flowLen = isXFlow ? L : W;  // 單片鰭片長度
+
+            // 鰭片間距 (Gap)
+            const finGap = Math.max(0.0005, (span - N * tFin) / Math.max(1, N - 1));
+
+            // 總散熱表面積 A_total (m²)
+            const areaFins = N * (2 * Hfin * flowLen + tFin * flowLen);
+            const areaBaseExposed = Math.max(0, (span - N * tFin)) * flowLen;
+            const areaTotal = areaFins + areaBaseExposed;
+
+            // 體積與重量計算 (g)
+            const volBase_cm3 = (L * 100) * (W * 100) * (tBase * 100);
+            const volFins_cm3 = N * (tFin * 100) * (Hfin * 100) * (flowLen * 100);
+            let weight_g = 0;
+            if (cfg.material === 'hybrid') {
+                weight_g = volBase_cm3 * 8.96 + volFins_cm3 * 2.70;
+            } else {
+                weight_g = (volBase_cm3 + volFins_cm3) * mat.density;
+            }
+
+            // 對流熱傳係數 h (W/m²·K) 計算：區分側吹、上吹與風扇尺寸覆蓋率
+            let hConv = 8.0;
+            let airVelocity = 0;
+            let coverageRatio = 1.0;
+
+            if (cfg.cooling.mode === 'passive') {
+                const gapRatio = Math.min(1.2, finGap / 0.007);
+                hConv = (6.5 + 3.2 * Math.pow(Hfin / 0.05, 0.25)) * Math.pow(gapRatio, 1.35);
+            } else {
+                const cfm = cfg.cooling.fanCFM;
+                const flowRate_m3s = cfm * 0.000471947;
+                const fanDiameter = cfg.cooling.fanSize / 1000;
+                const fanArea = Math.PI * Math.pow(fanDiameter / 2, 2); // 有效圓形掃風面積
+
+                if (isTopFlow) {
+                    // 上面下吹 (Top-Down Impingement)：
+                    // 1. 覆蓋面積比：若風扇過小，外圍鰭片風量不足；若風扇遠大於散熱片，邊緣氣流溢流(Spill-over)
+                    const hsTopArea = L * W;
+                    const effectiveOverlap = Math.min(fanArea, hsTopArea);
+                    coverageRatio = Math.min(1.0, (effectiveOverlap / hsTopArea) * 0.88 + 0.12);
+                    const spillEfficiency = fanArea > hsTopArea ? Math.pow(hsTopArea / fanArea, 0.35) : 1.0;
+                    airVelocity = (flowRate_m3s / Math.max(0.0005, fanArea)) * spillEfficiency;
+                    const pressurePenalty = finGap < 0.0014 ? Math.pow(finGap / 0.0014, 0.7) : 1.0;
+                    airVelocity *= pressurePenalty;
+
+                    // 衝擊射流增強係數 (但受限於馬達中心死區 Hub Dead-zone)
+                    hConv = (13.0 + 23.0 * Math.pow(airVelocity, 0.70) * coverageRatio);
+                } else {
+                    // 側邊吹風 (Side-Mounted Cross-flow)：
+                    // 風流集中貫穿整個流道長度，高流速但受風扇直徑與散熱器迎風截面積匹配度影響
+                    const ductArea = span * Hfin;
+                    const effectiveIntake = Math.min(fanArea, ductArea);
+                    coverageRatio = Math.min(1.0, (effectiveIntake / ductArea) * 0.9 + 0.1);
+                    const bypassEfficiency = fanArea > ductArea * 1.2 ? Math.pow((ductArea * 1.2) / fanArea, 0.25) : 1.0;
+                    airVelocity = (flowRate_m3s / Math.max(0.0005, fanArea)) * coverageRatio * bypassEfficiency;
+                    const pressurePenalty = finGap < 0.0015 ? Math.pow(finGap / 0.0015, 0.85) : 1.0;
+                    airVelocity *= pressurePenalty;
+
+                    // 側吹沿流道對流係數（流道越長平均邊界層略厚）
+                    hConv = (13.5 + 26.5 * Math.pow(airVelocity, 0.75) * Math.pow(0.06 / Math.max(0.025, flowLen), 0.18));
+                }
+            }
+
+            // 鰭片效率 Fin Efficiency: eta_f = tanh(m * H_fin) / (m * H_fin)
+            const m = Math.sqrt((2 * hConv) / (mat.kFin * tFin));
+            const mH = m * Hfin;
+            const finEff = mH > 0.001 ? (Math.tanh(mH) / mH) : 1.0;
+
+            // 有效散熱面積 A_eff
+            const areaEff = areaBaseExposed + finEff * areaFins;
+
+            // 1. 對流熱阻 R_conv (°C/W)
+            const rConv = 1 / (hConv * areaEff);
+
+            // 2. 底板一維傳導熱阻 R_cond (°C/W)
+            const rCondBase = tBase / (mat.kBase * L * W);
+
+            // 散熱片平均均溫 (Heatsink Bulk Base Temperature)
+            const totalPower = cfg.heatSources.reduce((acc, s) => acc + s.power, 0);
+            const baseAvgTemp = amb + totalPower * (rConv + rCondBase);
+
+            // 3. 針對每個獨立熱源計算「局部擴散熱阻」與空間位置風流效應
+            let maxPredictedTemp = baseAvgTemp;
+            let worstMargin = 999;
+            const sourceDetails = cfg.heatSources.map(src => {
+                const aSrc = (src.w / 1000) * (src.d / 1000);
+                const aPlate = L * W;
+                const rEqSrc = Math.sqrt(aSrc / Math.PI);
+                const rEqPlate = Math.sqrt(aPlate / Math.PI);
+                const epsilon = Math.min(0.99, rEqSrc / rEqPlate);
+                const tau = tBase / rEqPlate;
+                const bi = (hConv * rEqPlate) / mat.kBase;
+                const lambda = Math.PI + 1 / (Math.sqrt(Math.PI) * epsilon);
+                const phi = (Math.tanh(lambda * tau) + lambda / bi) / (1 + (lambda / bi) * Math.tanh(lambda * tau));
+                const rSpread = ((1 - epsilon) * phi) / (Math.sqrt(Math.PI) * mat.kBase * rEqSrc);
+
+                // 熱源間熱耦合效應
+                let couplingTemp = 0;
+                cfg.heatSources.forEach(other => {
+                    if (other.id !== src.id) {
+                        const dist = Math.hypot((src.x - other.x)/1000, (src.z - other.z)/1000);
+                        couplingTemp += (other.power / (2 * Math.PI * mat.kBase * Math.max(0.015, dist + tBase))) * 0.35;
+                    }
+                });
+
+                // 空間位置效應 (側吹下游升溫 / 上吹中心軸心死區與邊緣未覆蓋懲罰)
+                let spatialPenaltyTemp = 0;
+                if (cfg.cooling.mode === 'active') {
+                    if (isTopFlow) {
+                        const distFromCenter = Math.hypot(src.x, src.z);
+                        const fanRadius = cfg.cooling.fanSize / 2;
+                        const hubRadius = fanRadius * 0.24;
+                        // 位於風扇正中央馬達軸心下方 (Hub Dead-Zone)
+                        if (distFromCenter < hubRadius) {
+                            spatialPenaltyTemp += src.power * 0.045;
+                        }
+                        // 超出小風扇覆蓋半徑的外圍熱源
+                        if (distFromCenter > fanRadius * 0.85) {
+                            spatialPenaltyTemp += src.power * 0.065 * ((distFromCenter - fanRadius * 0.85) / 25);
+                        }
+                    } else {
+                        // 側吹下游預熱效應 (Downstream Air Pre-heating)
+                        let flowNorm = 0.5; // 0 = 迎風面, 1 = 出風面
+                        if (dir === '+X') flowNorm = (src.x + cfg.hs.length / 2) / cfg.hs.length;
+                        if (dir === '-X') flowNorm = (cfg.hs.length / 2 - src.x) / cfg.hs.length;
+                        if (dir === '+Z') flowNorm = (src.z + cfg.hs.width / 2) / cfg.hs.width;
+                        if (dir === '-Z') flowNorm = (cfg.hs.width / 2 - src.z) / cfg.hs.width;
+                        const airTempRise = totalPower / (1.2 * 1005 * Math.max(0.001, cfg.cooling.fanCFM * 0.000471947));
+                        spatialPenaltyTemp += (flowNorm - 0.5) * airTempRise * 0.45;
+                    }
+                }
+
+                const predTemp = baseAvgTemp + src.power * rSpread + couplingTemp + spatialPenaltyTemp;
+                const margin = src.targetTemp - predTemp;
+                if (predTemp > maxPredictedTemp) maxPredictedTemp = predTemp;
+                if (margin < worstMargin) worstMargin = margin;
+
+                return {
+                    ...src,
+                    predTemp,
+                    margin,
+                    rSpread
+                };
+            });
+
+            const rTotalEff = totalPower > 0 ? (maxPredictedTemp - amb) / totalPower : (rConv + rCondBase);
+
+            return {
+                rTotalEff,
+                rConv,
+                baseAvgTemp,
+                maxPredictedTemp,
+                worstMargin,
+                areaTotal_cm2: areaTotal * 10000,
+                weight_g,
+                finGap_mm: finGap * 1000,
+                finEff_pct: finEff * 100,
+                hConv,
+                airVelocity,
+                sourceDetails
+            };
+        }
+
+        function runThermalCalculation() {
+            state.ambientTemp = Number(document.getElementById('ambientTemp').value) || 25;
+            if (!state.hs.autoGeometry) {
+                state.hs.baseThickness = Math.max(1, Number(document.getElementById('baseThickness').value) || 5);
+                state.hs.finCount = Math.max(2, Math.round(Number(document.getElementById('finCount').value) || 20));
+                state.hs.finThickness = Math.max(0.2, Number(document.getElementById('finThickness').value) || 1.2);
+            }
+
+            // 取得選取材質
+            const matRadio = document.querySelector('input[name="hsMaterial"]:checked');
+            if (matRadio) state.material = matRadio.value;
+
+            // 高亮選取材質卡片
+            document.querySelectorAll('#materialOptions label').forEach(lbl => {
+                const inp = lbl.querySelector('input');
+                if (inp.checked) {
+                    lbl.className = 'flex items-center justify-between p-2 rounded-lg border border-blue-500 bg-blue-600/15 cursor-pointer transition';
+                } else {
+                    lbl.className = 'flex items-center justify-between p-2 rounded-lg border border-gray-700 bg-cad-bg hover:border-gray-600 cursor-pointer transition';
+                }
+            });
+
+            state.simResults = evaluateThermalConfig(state);
+
+            document.getElementById('cfmSliderLabel').textContent = state.cooling.fanCFM;
+            document.getElementById('airflowVelLabel').textContent = state.simResults.airVelocity.toFixed(1);
+
+            updateDashboardUI();
+        }
+
+        function updateDashboardUI() {
+            const res = state.simResults;
+            document.getElementById('resRth').textContent = res.rTotalEff.toFixed(2);
+            document.getElementById('resMaxTemp').textContent = res.maxPredictedTemp.toFixed(1);
+            document.getElementById('resArea').textContent = Math.round(res.areaTotal_cm2);
+            document.getElementById('resWeight').textContent = Math.round(res.weight_g);
+            document.getElementById('resPitch').textContent = res.finGap_mm.toFixed(1);
+            document.getElementById('resFinEff').textContent = Math.round(res.finEff_pct);
+            document.getElementById('hudDimLabel').textContent = `${state.hs.length} × ${state.hs.width} × ${state.hs.height} mm | ${state.hs.finCount} Fins`;
+
+            const hudFanEl = document.getElementById('hudFanLabel');
+            if (hudFanEl) {
+                if (state.cooling.mode === 'passive') {
+                    hudFanEl.textContent = '無風扇模式 · 自然對流 (Natural Convection)';
+                } else {
+                    const posText = state.cooling.direction === 'TOP' ? '上面下吹 (Top-Down)' : `側邊吹風 (${state.cooling.direction})`;
+                    hudFanEl.textContent = `${posText} · ${state.cooling.fanSize}×${state.cooling.fanSize}×${state.cooling.fanDepth} mm (${state.cooling.fanCFM} CFM)`;
+                }
+            }
+
+            // 狀態燈號更新
+            const statusCard = document.getElementById('statusCard');
+            const statusIcon = document.getElementById('statusIcon');
+            const statusText = document.getElementById('statusText');
+            const maxTempBox = document.getElementById('resMaxTempBox');
+
+            if (res.worstMargin >= 8) {
+                statusCard.className = 'bg-emerald-950/40 border border-emerald-500/40 rounded-lg p-2.5 flex flex-col justify-between';
+                statusIcon.className = 'fa-solid fa-circle-check text-emerald-400';
+                statusText.className = 'text-sm font-bold text-emerald-400 mt-0.5';
+                statusText.textContent = `PASS (+${res.worstMargin.toFixed(1)}°C 餘裕)`;
+                maxTempBox.className = 'text-base sm:text-lg font-mono font-bold text-emerald-400 mt-0.5';
+            } else if (res.worstMargin >= 0) {
+                statusCard.className = 'bg-amber-950/40 border border-amber-500/50 rounded-lg p-2.5 flex flex-col justify-between';
+                statusIcon.className = 'fa-solid fa-triangle-exclamation text-amber-400';
+                statusText.className = 'text-sm font-bold text-amber-400 mt-0.5';
+                statusText.textContent = `WARNING (僅餘 ${res.worstMargin.toFixed(1)}°C)`;
+                maxTempBox.className = 'text-base sm:text-lg font-mono font-bold text-amber-400 mt-0.5';
+            } else {
+                statusCard.className = 'bg-red-950/50 border border-red-500/60 rounded-lg p-2.5 flex flex-col justify-between';
+                statusIcon.className = 'fa-solid fa-circle-xmark text-red-400';
+                statusText.className = 'text-sm font-bold text-red-400 mt-0.5';
+                statusText.textContent = `OVERHEAT (超溫 ${Math.abs(res.worstMargin).toFixed(1)}°C)`;
+                maxTempBox.className = 'text-base sm:text-lg font-mono font-bold text-red-400 mt-0.5';
+            }
+
+            // 更新各熱源預測溫度列表
+            const perSrcEl = document.getElementById('perSourceResults');
+            perSrcEl.innerHTML = res.sourceDetails.map(s => {
+                const ok = s.margin >= 0;
+                const badgeColor = ok ? 'text-emerald-400' : 'text-red-400 font-bold';
+                return `<span class="inline-flex items-center gap-1 bg-cad-panel px-2 py-0.5 rounded border border-gray-700">
+                    <span class="w-2 h-2 rounded-full" style="background:${s.color}"></span>
+                    <span class="text-gray-300">${s.name}:</span>
+                    <span class="${badgeColor}">${s.predTemp.toFixed(1)}°C</span>
+                    <span class="text-gray-500 text-[10px]">/${s.targetTemp}°C</span>
+                </span>`;
+            }).join('');
+
+            // 智慧工程建議
+            const adviceEl = document.getElementById('engineeringAdvice');
+            let advice = '散熱幾何與流場匹配良好。';
+            if (res.worstMargin < 0) {
+                if (state.cooling.mode === 'passive') {
+                    advice = '建議切換為「有風扇主動散熱」或點擊上方「一鍵多方案比較」評估風扇配置。';
+                } else if (state.material === 'al6063' || state.material === 'al6061') {
+                    advice = '熱源局部熱通量高，建議改用「銅底鋁鰭」降低擴散熱阻，或提高風扇尺寸/CFM。';
+                } else {
+                    advice = '總功耗超出目前體積散熱極限，建議加大 L×W×H 尺寸或採用高風量風扇。';
+                }
+            } else if (state.cooling.mode === 'passive' && res.finGap_mm < 5.0) {
+                advice = '自然對流模式下鰭片間距過密 (<5mm)，易阻礙熱空氣上升，建議減少鰭片數。';
+            } else if (res.finEff_pct < 75) {
+                advice = '鰭片過高或過薄導致末端效率低 (<75%)，建議增加鰭片厚度或改用純銅材質。';
+            }
+            adviceEl.innerHTML = `<i class="fa-solid fa-lightbulb text-amber-400"></i><span>${advice}</span>`;
+
+            // 更新溫度雲圖圖例
+            document.getElementById('legendMinTemp').textContent = `${state.ambientTemp}°C`;
+            const midT = (state.ambientTemp + res.maxPredictedTemp) / 2;
+            document.getElementById('legendMidTemp').textContent = `${midT.toFixed(0)}°C`;
+            document.getElementById('legendMaxTemp').textContent = `${res.maxPredictedTemp.toFixed(0)}°C`;
+        }
+
+        /**
+         * ============================================================================
+         * 5.5 多方案模擬比較引擎 (Multi-Scenario Comparison & Winner Highlighting)
+         * ============================================================================
+         */
+        function toggleComparisonDrawer(forceOpen = null) {
+            const drawer = document.getElementById('comparisonDrawer');
+            const isHidden = drawer.classList.contains('hidden');
+            const shouldOpen = forceOpen !== null ? forceOpen : isHidden;
+            if (shouldOpen) {
+                drawer.classList.remove('hidden');
+                if (state.comparisonScenarios.length === 0) {
+                    generateStandardComparisonMatrix();
+                } else {
+                    renderComparisonCards();
+                }
+            } else {
+                drawer.classList.add('hidden');
+            }
+            setTimeout(() => {
+                if (camera && renderer) {
+                    const container = document.getElementById('threeContainer');
+                    camera.aspect = container.clientWidth / container.clientHeight;
+                    camera.updateProjectionMatrix();
+                    renderer.setSize(container.clientWidth, container.clientHeight);
+                }
+            }, 50);
+        }
+
+        function cloneConfigSnapshot(name, tag) {
+            return {
+                id: 'scn_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5),
+                name,
+                tag,
+                config: {
+                    ambientTemp: state.ambientTemp,
+                    hs: { ...state.hs },
+                    cooling: { ...state.cooling },
+                    material: state.material,
+                    heatSources: state.heatSources.map(s => ({ ...s }))
+                }
+            };
+        }
+
+        function captureCurrentScenario() {
+            const posLabel = state.cooling.mode === 'passive'
+                ? '無風扇自然對流'
+                : (state.cooling.direction === 'TOP'
+                    ? `上面下吹 ${state.cooling.fanSize}mm`
+                    : `側邊吹風(${state.cooling.direction}) ${state.cooling.fanSize}mm`);
+            const matShort = MATERIALS[state.material].name.split(' ')[0];
+            const snap = cloneConfigSnapshot(`自訂方案 #${state.comparisonScenarios.length + 1}`, `${posLabel} · ${matShort}`);
+            snap.results = evaluateThermalConfig(snap.config);
+            state.comparisonScenarios.push(snap);
+            state.activeScenarioId = snap.id;
+            updateCompareBadges();
+            toggleComparisonDrawer(true);
+            renderComparisonCards();
+        }
+
+        // 一鍵產生標準對比組：涵蓋 (1)側邊風扇 (2)上面風扇 (3)小尺寸風扇 (4)大尺寸風扇 (5)無風扇基準
+        function generateStandardComparisonMatrix() {
+            const baseL = state.hs.length;
+            const baseW = state.hs.width;
+            const baseH = state.hs.height;
+
+            const templates = [
+                {
+                    name: '方案 A：側邊風扇 (標準)',
+                    tag: '側吹 (+X) · 80×80mm',
+                    cooling: { mode: 'active', direction: '+X', fanSize: 80, fanDepth: 25, fanCFM: 32 },
+                    finCount: Math.max(8, Math.round(baseW / 4.2))
+                },
+                {
+                    name: '方案 B：上面風扇 (下吹)',
+                    tag: '上面下吹 (TOP) · 80×80mm',
+                    cooling: { mode: 'active', direction: 'TOP', fanSize: 80, fanDepth: 25, fanCFM: 32 },
+                    finCount: Math.max(8, Math.round(baseL / 4.2))
+                },
+                {
+                    name: '方案 C：小尺寸風扇 (緊湊)',
+                    tag: '側吹 (+X) · 40×40mm 小扇',
+                    cooling: { mode: 'active', direction: '+X', fanSize: 40, fanDepth: 10, fanCFM: 8.5 },
+                    finCount: Math.max(8, Math.round(baseW / 4.5))
+                },
+                {
+                    name: '方案 D：大尺寸風扇 (高風量)',
+                    tag: '側吹 (+X) · 120×120mm 大扇',
+                    cooling: { mode: 'active', direction: '+X', fanSize: 120, fanDepth: 25, fanCFM: 65 },
+                    finCount: Math.max(10, Math.round(baseW / 3.8))
+                },
+                {
+                    name: '方案 E：無風扇基準 (被動)',
+                    tag: '自然對流 · 寬間距鰭片',
+                    cooling: { mode: 'passive', direction: '+X', fanSize: 80, fanDepth: 25, fanCFM: 0 },
+                    finCount: Math.max(5, Math.round(baseW / 8.5))
+                }
+            ];
+
+            state.comparisonScenarios = templates.map(tpl => {
+                const cfg = {
+                    ambientTemp: state.ambientTemp,
+                    hs: {
+                        length: baseL,
+                        width: baseW,
+                        height: baseH,
+                        baseThickness: state.hs.baseThickness,
+                        finCount: tpl.finCount,
+                        finThickness: state.hs.finThickness,
+                        autoGeometry: false
+                    },
+                    cooling: { ...tpl.cooling },
+                    material: state.material,
+                    heatSources: state.heatSources.map(s => ({ ...s }))
+                };
+                return {
+                    id: 'scn_' + Math.random().toString(36).substr(2, 7),
+                    name: tpl.name,
+                    tag: tpl.tag,
+                    config: cfg,
+                    results: evaluateThermalConfig(cfg)
+                };
+            });
+
+            // 自動找出最低溫最佳方案並套用顯示
+            let bestScn = state.comparisonScenarios[0];
+            state.comparisonScenarios.forEach(s => {
+                if (s.results.maxPredictedTemp < bestScn.results.maxPredictedTemp) {
+                    bestScn = s;
+                }
+            });
+
+            updateCompareBadges();
+            toggleComparisonDrawer(true);
+            applyComparisonScenario(bestScn.id);
+        }
+
+        /**
+         * ============================================================================
+         * 2. 2D 互動式熱源分佈草圖編輯器 (2D Interactive Sketch Editor)
+         * ============================================================================
+         */
+        const sketchCanvas = document.getElementById('sketchCanvas');
+        const sketchCtx = sketchCanvas.getContext('2d');
+        let sketchScale = 1;
+        let sketchOffsetX = 0;
+        let sketchOffsetY = 0;
+        let dragAction = null; // 'move' | 'resize' | 'create'
+        let dragStartMouse = { x: 0, y: 0 };
+        let dragOrigSource = null;
+        let tempCreateRect = null;
+
+        function initSketchEditor() {
+            const parent = sketchCanvas.parentElement;
+            const width = Math.max(240, parent.clientWidth - 16);
+            const height = 210;
+            sketchCanvas.width = width;
+            sketchCanvas.height = height;
+            drawSketchCanvas();
+        }
+
+        function drawSketchCanvas() {
+            const cw = sketchCanvas.width;
+            const ch = sketchCanvas.height;
+            sketchCtx.clearRect(0, 0, cw, ch);
+
+            // 背景網格
+            sketchCtx.fillStyle = '#090d16';
+            sketchCtx.fillRect(0, 0, cw, ch);
+
+            // 計算縮放比例以適應 Heatsink 長寬 (留邊距)
+            const padding = 28;
+            const availW = cw - padding * 2;
+            const availH = ch - padding * 2;
+            sketchScale = Math.min(availW / state.hs.length, availH / state.hs.width);
+
+            const drawW = state.hs.length * sketchScale;
+            const drawH = state.hs.width * sketchScale;
+            sketchOffsetX = (cw - drawW) / 2;
+            sketchOffsetY = (ch - drawH) / 2;
+
+            // 繪製底板外框
+            sketchCtx.fillStyle = '#161e2e';
+            sketchCtx.strokeStyle = '#38bdf8';
+            sketchCtx.lineWidth = 1.5;
+            sketchCtx.fillRect(sketchOffsetX, sketchOffsetY, drawW, drawH);
+            sketchCtx.strokeRect(sketchOffsetX, sketchOffsetY, drawW, drawH);
+
+            // 繪製 10mm 刻度網格
+            sketchCtx.strokeStyle = 'rgba(148, 163, 184, 0.12)';
+            sketchCtx.lineWidth = 1;
+            const stepPx = 10 * sketchScale;
+            if (stepPx > 4) {
+                for (let x = sketchOffsetX; x <= sketchOffsetX + drawW; x += stepPx) {
+                    sketchCtx.beginPath(); sketchCtx.moveTo(x, sketchOffsetY); sketchCtx.lineTo(x, sketchOffsetY + drawH); sketchCtx.stroke();
+                }
+                for (let y = sketchOffsetY; y <= sketchOffsetY + drawH; y += stepPx) {
+                    sketchCtx.beginPath(); sketchCtx.moveTo(sketchOffsetX, y); sketchCtx.lineTo(sketchOffsetX + drawW, y); sketchCtx.stroke();
+                }
+            }
+
+            // 繪製中心十字準線
+            const cx = cw / 2;
+            const cy = ch / 2;
+            sketchCtx.strokeStyle = 'rgba(56, 189, 248, 0.3)';
+            sketchCtx.setLineDash([4, 4]);
+            sketchCtx.beginPath();
+            sketchCtx.moveTo(cx, sketchOffsetY - 6); sketchCtx.lineTo(cx, sketchOffsetY + drawH + 6);
+            sketchCtx.moveTo(sketchOffsetX - 6, cy); sketchCtx.lineTo(sketchOffsetX + drawW + 6, cy);
+            sketchCtx.stroke();
+            sketchCtx.setLineDash([]);
+
+            // 標示風流方向箭頭提示
+            drawSketchAirflowIndicator(sketchOffsetX, sketchOffsetY, drawW, drawH);
+
+            // 標示尺寸文字
+            sketchCtx.fillStyle = '#94a3b8';
+            sketchCtx.font = '10px "JetBrains Mono", monospace';
+            sketchCtx.textAlign = 'center';
+            sketchCtx.fillText(`L = ${state.hs.length} mm (X)`, cx, sketchOffsetY - 8);
+            sketchCtx.save();
+            sketchCtx.translate(sketchOffsetX - 10, cy);
+            sketchCtx.rotate(-Math.PI / 2);
+            sketchCtx.fillText(`W = ${state.hs.width} mm (Z)`, 0, 0);
+            sketchCtx.restore();
+
+            // 繪製各個熱源區塊
+            state.heatSources.forEach(src => {
+                const sx = cx + (src.x - src.w / 2) * sketchScale;
+                const sy = cy + (src.z - src.d / 2) * sketchScale;
+                const sw = src.w * sketchScale;
+                const sh = src.d * sketchScale;
+                const isSelected = src.id === state.selectedSourceId;
+
+                // 熱源填充
+                sketchCtx.fillStyle = src.color + (isSelected ? '75' : '45');
+                sketchCtx.fillRect(sx, sy, sw, sh);
+
+                // 熱源邊框
+                sketchCtx.strokeStyle = isSelected ? '#ffffff' : src.color;
+                sketchCtx.lineWidth = isSelected ? 2 : 1.5;
+                sketchCtx.strokeRect(sx, sy, sw, sh);
+
+                // 標籤文字
+                sketchCtx.fillStyle = '#ffffff';
+                sketchCtx.font = 'bold 10px Inter, sans-serif';
+                sketchCtx.textAlign = 'center';
+                sketchCtx.textBaseline = 'middle';
+                if (sw > 24 && sh > 14) {
+                    sketchCtx.fillText(`${src.power}W`, sx + sw / 2, sy + sh / 2);
+                }
+
+                // 右下角縮放控制點 (Resize Handle)
+                if (isSelected) {
+                    sketchCtx.fillStyle = '#38bdf8';
+                    sketchCtx.fillRect(sx + sw - 6, sy + sh - 6, 7, 7);
+                }
+            });
+
+            // 若正在拖曳建立新熱源，繪製虛線框
+            if (tempCreateRect) {
+                sketchCtx.strokeStyle = '#38bdf8';
+                sketchCtx.setLineDash([3, 3]);
+                sketchCtx.strokeRect(tempCreateRect.x, tempCreateRect.y, tempCreateRect.w, tempCreateRect.h);
+                sketchCtx.setLineDash([]);
+            }
+        }
+
+        function drawSketchAirflowIndicator(ox, oy, dw, dh) {
+            if (state.cooling.mode === 'passive') return;
+            const dir = state.cooling.direction;
+            sketchCtx.fillStyle = 'rgba(6, 182, 212, 0.85)';
+            sketchCtx.font = '10px Inter, sans-serif';
+            sketchCtx.textAlign = 'center';
+            if (dir === '+X') sketchCtx.fillText('風流 ➔', ox - 14, oy + dh + 14);
+            if (dir === '-X') sketchCtx.fillText('⬅ 風流', ox + dw + 14, oy + dh + 14);
+            if (dir === '+Z') sketchCtx.fillText('風流 ⬇', ox + dw / 2, oy + dh + 14);
+            if (dir === '-Z') sketchCtx.fillText('風流 ⬆', ox + dw / 2, oy + dh + 14);
+            if (dir === 'TOP') sketchCtx.fillText('⊗ 頂部下吹', ox + dw / 2, oy + dh + 14);
+        }
+
+        // 座標轉換：畫布像素 -> 實體 mm (以底板中心為 0,0)
+        function canvasToPhysical(px, py) {
+            const cx = sketchCanvas.width / 2;
+            const cy = sketchCanvas.height / 2;
+            return {
+                x: (px - cx) / sketchScale,
+                z: (py - cy) / sketchScale
+            };
+        }
+
+        function getPointerPos(e) {
+            const rect = sketchCanvas.getBoundingClientRect();
+            const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+            const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+            return {
+                x: clientX - rect.left,
+                y: clientY - rect.top
+            };
+        }
+
+        // 畫布滑鼠/觸控事件綁定
+        sketchCanvas.addEventListener('pointerdown', (e) => {
+            const pos = getPointerPos(e);
+            const phys = canvasToPhysical(pos.x, pos.y);
+            const cx = sketchCanvas.width / 2;
+            const cy = sketchCanvas.height / 2;
+
+            // 檢查是否點擊到現有熱源（由上層往底層檢查）
+            for (let i = state.heatSources.length - 1; i >= 0; i--) {
+                const src = state.heatSources[i];
+                const sx = cx + (src.x - src.w / 2) * sketchScale;
+                const sy = cy + (src.z - src.d / 2) * sketchScale;
+                const sw = src.w * sketchScale;
+                const sh = src.d * sketchScale;
+
+                // 檢查右下角縮放手把
+                if (pos.x >= sx + sw - 10 && pos.x <= sx + sw + 6 && pos.y >= sy + sh - 10 && pos.y <= sy + sh + 6) {
+                    state.selectedSourceId = src.id;
+                    dragAction = 'resize';
+                    dragStartMouse = phys;
+                    dragOrigSource = { ...src };
+                    renderHeatSourceList();
+                    drawSketchCanvas();
+                    return;
+                }
+
+                // 檢查是否點擊熱源本體
+                if (pos.x >= sx && pos.x <= sx + sw && pos.y >= sy && pos.y <= sy + sh) {
+                    state.selectedSourceId = src.id;
+                    dragAction = 'move';
+                    dragStartMouse = phys;
+                    dragOrigSource = { ...src };
+                    renderHeatSourceList();
+                    drawSketchCanvas();
+                    return;
+                }
+            }
+
+            // 點擊空白處 -> 框選建立新熱源
+            dragAction = 'create';
+            dragStartMouse = pos;
+            tempCreateRect = { x: pos.x, y: pos.y, w: 0, h: 0 };
+        });
+
+        sketchCanvas.addEventListener('pointermove', (e) => {
+            const pos = getPointerPos(e);
+            const phys = canvasToPhysical(pos.x, pos.y);
+            document.getElementById('sketchCoordsBadge').textContent = `X: ${phys.x.toFixed(1)}, Z: ${phys.z.toFixed(1)} mm`;
+
+            if (!dragAction) return;
+
+            const halfL = state.hs.length / 2;
+            const halfW = state.hs.width / 2;
+
+            if (dragAction === 'move' && dragOrigSource) {
+                const src = state.heatSources.find(s => s.id === state.selectedSourceId);
+                if (!src) return;
+                const dx = phys.x - dragStartMouse.x;
+                const dz = phys.z - dragStartMouse.y;
+                // 限制在底板範圍內並對齊 1mm
+                src.x = Math.round(Math.max(-halfL + src.w / 2, Math.min(halfL - src.w / 2, dragOrigSource.x + dx)));
+                src.z = Math.round(Math.max(-halfW + src.d / 2, Math.min(halfW - src.d / 2, dragOrigSource.z + dz)));
+                drawSketchCanvas();
+                updateSimulation(false);
+            } else if (dragAction === 'resize' && dragOrigSource) {
+                const src = state.heatSources.find(s => s.id === state.selectedSourceId);
+                if (!src) return;
+                const dx = phys.x - dragStartMouse.x;
+                const dz = phys.z - dragStartMouse.y;
+                const newW = Math.max(6, Math.min(state.hs.length, Math.round(dragOrigSource.w + dx)));
+                const newD = Math.max(6, Math.min(state.hs.width, Math.round(dragOrigSource.d + dz)));
+                // 保持左上角固定調整中心點
+                const left = dragOrigSource.x - dragOrigSource.w / 2;
+                const top = dragOrigSource.z - dragOrigSource.d / 2;
+                src.w = Math.min(newW, halfL - left);
+                src.d = Math.min(newD, halfW - top);
+                src.x = Number((left + src.w / 2).toFixed(1));
+                src.z = Number((top + src.d / 2).toFixed(1));
+                drawSketchCanvas();
+                updateSimulation(false);
+            } else if (dragAction === 'create') {
+                tempCreateRect = {
+                    x: Math.min(dragStartMouse.x, pos.x),
+                    y: Math.min(dragStartMouse.y, pos.y),
+                    w: Math.abs(pos.x - dragStartMouse.x),
+                    h: Math.abs(pos.y - dragStartMouse.y)
+                };
+                drawSketchCanvas();
+            }
+        });
+
+        window.addEventListener('pointerup', () => {
+            if (dragAction === 'create' && tempCreateRect) {
+                const physW = Math.round(tempCreateRect.w / sketchScale);
+                const physD = Math.round(tempCreateRect.h / sketchScale);
+                if (physW >= 6 && physD >= 6) {
+                    const centerPx = { x: tempCreateRect.x + tempCreateRect.w / 2, y: tempCreateRect.y + tempCreateRect.h / 2 };
+                    const physCenter = canvasToPhysical(centerPx.x, centerPx.y);
+                    const halfL = state.hs.length / 2;
+                    const halfW = state.hs.width / 2;
+                    const clampedW = Math.min(physW, state.hs.length);
+                    const clampedD = Math.min(physD, state.hs.width);
+                    const clampedX = Math.round(Math.max(-halfL + clampedW / 2, Math.min(halfL - clampedW / 2, physCenter.x)));
+                    const clampedZ = Math.round(Math.max(-halfW + clampedD / 2, Math.min(halfW - clampedD / 2, physCenter.z)));
+
+                    const color = SOURCE_PALETTE[(state.nextSourceId - 1) % SOURCE_PALETTE.length];
+                    const newSrc = {
+                        id: state.nextSourceId++,
+                        name: `熱源晶片 #${state.heatSources.length + 1}`,
+                        x: clampedX,
+                        z: clampedZ,
+                        w: clampedW,
+                        d: clampedD,
+                        targetTemp: 85,
+                        power: 20,
+                        color
+                    };
+                    state.heatSources.push(newSrc);
+                    state.selectedSourceId = newSrc.id;
+                }
+                tempCreateRect = null;
+            }
+            if (dragAction) {
+                dragAction = null;
+                dragOrigSource = null;
+                renderHeatSourceList();
+                drawSketchCanvas();
+                updateSimulation(true);
+            }
+        });
+
+        /**
+         * ============================================================================
+         * 3. 熱源管理 UI 渲染與互動 (Heat Source List)
+         * ============================================================================
+         */
+        function renderHeatSourceList() {
+            const container = document.getElementById('heatSourceList');
+            container.innerHTML = '';
+            let totalPower = 0;
+
+            state.heatSources.forEach((src) => {
+                totalPower += Number(src.power) || 0;
+                const isSelected = src.id === state.selectedSourceId;
+                const card = document.createElement('div');
+                card.className = `p-2.5 rounded-lg border transition ${isSelected ? 'bg-gray-800/90 border-cyan-500/70' : 'bg-cad-bg border-gray-700/80'}`;
+                card.onclick = () => {
+                    if (state.selectedSourceId !== src.id) {
+                        state.selectedSourceId = src.id;
+                        renderHeatSourceList();
+                        drawSketchCanvas();
+                    }
+                };
+
+                card.innerHTML = `
+                    <div class="flex items-center justify-between gap-2 mb-2">
+                        <div class="flex items-center gap-2 flex-1">
+                            <span class="w-3 h-3 rounded-sm shrink-0" style="background:${src.color}"></span>
+                            <input type="text" value="${src.name}" class="bg-transparent border-b border-transparent focus:border-cyan-400 text-xs font-semibold text-white w-full focus:outline-none" onchange="updateSourceProp(${src.id}, 'name', this.value)">
+                        </div>
+                        <span class="text-[10px] font-mono text-gray-400 shrink-0">${src.w}×${src.d}mm</span>
+                        ${state.heatSources.length > 1 ? `
+                        <button onclick="event.stopPropagation(); deleteHeatSource(${src.id})" class="text-gray-500 hover:text-red-400 text-xs px-1 cursor-pointer" title="刪除此熱源">
+                            <i class="fa-solid fa-trash-can"></i>
+                        </button>` : ''}
+                    </div>
+                    <div class="grid grid-cols-2 gap-2 text-xs">
+                        <div class="flex items-center justify-between bg-cad-panel px-2 py-1 rounded border border-gray-700">
+                            <span class="text-[10px] text-gray-400">目標上限</span>
+                            <div class="flex items-center">
+                                <input type="number" value="${src.targetTemp}" min="30" max="150" class="w-11 bg-transparent font-mono text-right text-amber-300 font-semibold focus:outline-none" onchange="updateSourceProp(${src.id}, 'targetTemp', Number(this.value))">
+                                <span class="text-[10px] text-gray-500 ml-1">°C</span>
+                            </div>
+                        </div>
+                        <div class="flex items-center justify-between bg-cad-panel px-2 py-1 rounded border border-gray-700">
+                            <span class="text-[10px] text-gray-400">發熱功耗</span>
+                            <div class="flex items-center">
+                                <input type="number" value="${src.power}" min="1" max="1000" class="w-11 bg-transparent font-mono text-right text-red-400 font-semibold focus:outline-none" onchange="updateSourceProp(${src.id}, 'power', Number(this.value))">
+                                <span class="text-[10px] text-gray-500 ml-1">W</span>
+                            </div>
+                        </div>
+                    </div>
+                `;
+                container.appendChild(card);
+            });
+
+            document.getElementById('totalPowerDisplay').textContent = totalPower.toFixed(0);
+        }
+
+        function updateSourceProp(id, prop, val) {
+            const src = state.heatSources.find(s => s.id === id);
+            if (!src) return;
+            src[prop] = val;
+            renderHeatSourceList();
+            drawSketchCanvas();
+            updateSimulation();
+        }
+
+        function addNewHeatSource() {
+            const color = SOURCE_PALETTE[(state.nextSourceId - 1) % SOURCE_PALETTE.length];
+            const w = Math.min(24, Math.round(state.hs.length * 0.25));
+            const d = Math.min(24, Math.round(state.hs.width * 0.25));
+            const offset = ((state.heatSources.length % 3) - 1) * 15;
+            const newSrc = {
+                id: state.nextSourceId++,
+                name: `熱源晶片 #${state.heatSources.length + 1}`,
+                x: Math.max(-state.hs.length/2 + w/2, Math.min(state.hs.length/2 - w/2, offset)),
+                z: Math.max(-state.hs.width/2 + d/2, Math.min(state.hs.width/2 - d/2, offset)),
+                w,
+                d,
+                targetTemp: 85,
+                power: 20,
+                color
+            };
+            state.heatSources.push(newSrc);
+            state.selectedSourceId = newSrc.id;
+            renderHeatSourceList();
+            drawSketchCanvas();
+            updateSimulation();
+        }
+
+        function deleteHeatSource(id) {
+            if (state.heatSources.length <= 1) return;
+            state.heatSources = state.heatSources.filter(s => s.id !== id);
+            if (state.selectedSourceId === id) {
+                state.selectedSourceId = state.heatSources[0].id;
+            }
+            renderHeatSourceList();
+            drawSketchCanvas();
+            updateSimulation();
+        }
+
+        function resetHeatSources() {
+            state.heatSources = [
+                { id: 1, name: 'CPU 主晶片', x: -8, z: 0, w: Math.min(32, state.hs.length*0.4), d: Math.min(32, state.hs.width*0.4), targetTemp: 85, power: 65, color: '#ef4444' },
+                { id: 2, name: 'VRM 供電模組', x: Math.min(26, state.hs.length*0.25), z: 0, w: Math.min(16, state.hs.length*0.2), d: Math.min(45, state.hs.width*0.5), targetTemp: 95, power: 25, color: '#f97316' }
+            ];
+            state.selectedSourceId = 1;
+            renderHeatSourceList();
+            drawSketchCanvas();
+            updateSimulation();
+        }
+
+        /**
+         * ============================================================================
+         * 4. 參數控制與自動幾何最佳化演算法 (Geometry & Thermal Solver)
+         * ============================================================================
+         */
+        function toggleManualGeom() {
+            const isAuto = document.getElementById('autoGeomCheck').checked;
+            state.hs.autoGeometry = isAuto;
+            document.getElementById('baseThickness').disabled = isAuto;
+            document.getElementById('finCount').disabled = isAuto;
+            document.getElementById('finThickness').disabled = isAuto;
+            if (isAuto) {
+                autoOptimizeGeometry();
+            }
+        }
+
+        function onDimensionChange() {
+            state.hs.length = Math.max(20, Math.min(500, Number(document.getElementById('hsLength').value) || 100));
+            state.hs.width = Math.max(20, Math.min(500, Number(document.getElementById('hsWidth').value) || 100));
+            state.hs.height = Math.max(10, Math.min(250, Number(document.getElementById('hsHeight').value) || 45));
+
+            // 確保現有熱源不會超出新底面尺寸
+            const halfL = state.hs.length / 2;
+            const halfW = state.hs.width / 2;
+            state.heatSources.forEach(src => {
+                src.w = Math.min(src.w, state.hs.length);
+                src.d = Math.min(src.d, state.hs.width);
+                src.x = Math.max(-halfL + src.w / 2, Math.min(halfL - src.w / 2, src.x));
+                src.z = Math.max(-halfW + src.d / 2, Math.min(halfW - src.d / 2, src.z));
+            });
+
+            if (state.hs.autoGeometry) {
+                autoOptimizeGeometry(false);
+            }
+            drawSketchCanvas();
+            updateSimulation();
+        }
+
+        // 自動最佳化幾何演算法：根據流道長度、風扇/自然對流邊界層厚度計算最佳鰭片數與厚度
+        function autoOptimizeGeometry(triggerSim = true) {
+            const L = state.hs.length;
+            const W = state.hs.width;
+            const H = state.hs.height;
+            const isPassive = state.cooling.mode === 'passive';
+            const dir = state.cooling.direction;
+
+            // 決定鰭片排列跨度 (Span) 與氣流流道長度 (Flow Length)
+            // 若風流沿 X 軸 (+X/-X)，鰭片沿 X 延伸，排列跨度為 W (Z軸)
+            // 若風流沿 Z 軸 (+Z/-Z) 或 TOP，鰭片沿 Z 延伸，排列跨度為 L (X軸)
+            const span = (dir === '+X' || dir === '-X') ? W : L;
+            const flowLen = (dir === '+X' || dir === '-X') ? L : W;
+
+            // 1. 底板厚度：隨總功耗與尺寸調整以降低擴散熱阻 (Spreading Resistance)
+            const totalPower = state.heatSources.reduce((acc, s) => acc + s.power, 0);
+            let optBase = Math.max(3.0, Math.min(H * 0.25, 3.5 + (totalPower / 60) * 1.2 + (Math.max(L, W) / 100) * 1.0));
+            optBase = Math.round(optBase * 2) / 2;
+
+            // 2. 最佳鰭片間距 (Optimal Fin Gap)：
+            // 自然對流需較寬間距 (6.5 ~ 9.5 mm) 避免邊界層重疊阻塞煙囪效應
+            // 強制風冷需較密間距 (1.8 ~ 3.8 mm) 增加總散熱面積
+            let optGap;
+            if (isPassive) {
+                optGap = 6.5 + (H / 50) * 1.5;
+            } else {
+                const cfmFactor = Math.max(0.5, Math.min(2.0, state.cooling.fanCFM / 40));
+                optGap = Math.max(1.6, Math.min(4.2, (2.2 + (flowLen / 100) * 0.8) / Math.sqrt(cfmFactor)));
+            }
+
+            // 3. 鰭片厚度 (Fin Thickness)
+            const finHeight = H - optBase;
+            let optFinThick = isPassive ? 1.5 : Math.max(0.8, Math.min(2.2, 0.8 + finHeight / 65));
+            optFinThick = Math.round(optFinThick * 10) / 10;
+
+            // 4. 計算鰭片數量 N = floor((Span + Gap) / (FinThick + Gap))
+            let optCount = Math.floor((span + optGap) / (optFinThick + optGap));
+            optCount = Math.max(4, Math.min(90, optCount));
+
+            state.hs.baseThickness = optBase;
+            state.hs.finCount = optCount;
+            state.hs.finThickness = optFinThick;
+
+            document.getElementById('baseThickness').value = optBase;
+            document.getElementById('finCount').value = optCount;
+            document.getElementById('finThickness').value = optFinThick;
+
+            if (triggerSim) updateSimulation();
+        }
+
+        function setCoolingMode(mode) {
+            state.cooling.mode = mode;
+            const btnActive = document.getElementById('btnActiveFan');
+            const btnPassive = document.getElementById('btnPassive');
+            const fanSec = document.getElementById('fanConfigSection');
+            const airSec = document.getElementById('airflowSection');
+
+            if (mode === 'active') {
+                btnActive.className = 'py-2 px-3 rounded-lg border text-xs font-medium flex items-center justify-center gap-2 transition cursor-pointer bg-blue-600/20 border-blue-500 text-white shadow-sm';
+                btnPassive.className = 'py-2 px-3 rounded-lg border text-xs font-medium flex items-center justify-center gap-2 transition cursor-pointer bg-cad-bg border-gray-700 text-gray-400 hover:text-gray-200';
+                fanSec.classList.remove('hidden');
+                airSec.classList.remove('opacity-50', 'pointer-events-none');
+            } else {
+                btnPassive.className = 'py-2 px-3 rounded-lg border text-xs font-medium flex items-center justify-center gap-2 transition cursor-pointer bg-orange-600/20 border-orange-500 text-white shadow-sm';
+                btnActive.className = 'py-2 px-3 rounded-lg border text-xs font-medium flex items-center justify-center gap-2 transition cursor-pointer bg-cad-bg border-gray-700 text-gray-400 hover:text-gray-200';
+                fanSec.classList.add('hidden');
+                airSec.classList.add('opacity-50', 'pointer-events-none');
+            }
+
+            if (state.hs.autoGeometry) {
+                autoOptimizeGeometry(false);
+            }
+            drawSketchCanvas();
+            updateSimulation();
+        }
+
+        function setAirflowDir(dir) {
+            state.cooling.direction = dir;
+            document.querySelectorAll('.dir-btn').forEach(btn => {
+                if (btn.dataset.dir === dir) {
+                    btn.className = btn.className.replace('border-gray-700 bg-cad-bg text-gray-400', 'border-blue-500 bg-blue-600/20 text-white');
+                } else {
+                    btn.className = btn.className.replace('border-blue-500 bg-blue-600/20 text-white', 'border-gray-700 bg-cad-bg text-gray-400');
+                }
+            });
+            if (state.hs.autoGeometry) {
+                autoOptimizeGeometry(false);
+            }
+            drawSketchCanvas();
+            updateSimulation();
+        }
+
+        function applyFanPreset() {
+            const val = document.getElementById('fanPresetSelect').value;
+            const presets = {
+                '40x40x10': { size: 40, depth: 10, cfm: 7.5 },
+                '60x60x15': { size: 60, depth: 15, cfm: 18 },
+                '80x80x25': { size: 80, depth: 25, cfm: 32 },
+                '92x92x25': { size: 92, depth: 25, cfm: 42 },
+                '120x120x25': { size: 120, depth: 25, cfm: 65 }
+            };
+            if (presets[val]) {
+                state.cooling.fanSize = presets[val].size;
+                state.cooling.fanDepth = presets[val].depth;
+                state.cooling.fanCFM = presets[val].cfm;
+                document.getElementById('fanSize').value = presets[val].size;
+                document.getElementById('fanDepth').value = presets[val].depth;
+                document.getElementById('fanCFM').value = presets[val].cfm;
+                document.getElementById('fanCFMSlider').value = presets[val].cfm;
+                updateSimulation();
+            }
+        }
+
+        function onFanCustomChange() {
+            document.getElementById('fanPresetSelect').value = 'custom';
+            state.cooling.fanSize = Math.max(15, Number(document.getElementById('fanSize').value) || 80);
+            state.cooling.fanDepth = Math.max(5, Number(document.getElementById('fanDepth').value) || 25);
+            state.cooling.fanCFM = Math.max(1, Number(document.getElementById('fanCFM').value) || 30);
+            document.getElementById('fanCFMSlider').value = Math.min(150, state.cooling.fanCFM);
+            updateSimulation();
+        }
+
+        function syncFanSlider(val) {
+            state.cooling.fanCFM = Number(val);
+            document.getElementById('fanCFM').value = val;
+            updateSimulation();
+        }
+
+        /**
+         * ============================================================================
+         * 5. 熱傳工程物理計算引擎 (Heat Transfer Physics Engine)
+         * ============================================================================
+         */
+        function runThermalCalculation() {
+            state.ambientTemp = Number(document.getElementById('ambientTemp').value) || 25;
+            if (!state.hs.autoGeometry) {
+                state.hs.baseThickness = Math.max(1, Number(document.getElementById('baseThickness').value) || 5);
+                state.hs.finCount = Math.max(2, Math.round(Number(document.getElementById('finCount').value) || 20));
+                state.hs.finThickness = Math.max(0.2, Number(document.getElementById('finThickness').value) || 1.2);
+            }
+
+            // 取得選取材質
+            const matRadio = document.querySelector('input[name="hsMaterial"]:checked');
+            if (matRadio) state.material = matRadio.value;
+            const mat = MATERIALS[state.material];
+
+            // 高亮選取材質卡片
+            document.querySelectorAll('#materialOptions label').forEach(lbl => {
+                const inp = lbl.querySelector('input');
+                if (inp.checked) {
+                    lbl.className = 'flex items-center justify-between p-2 rounded-lg border border-blue-500 bg-blue-600/15 cursor-pointer transition';
+                } else {
+                    lbl.className = 'flex items-center justify-between p-2 rounded-lg border border-gray-700 bg-cad-bg hover:border-gray-600 cursor-pointer transition';
+                }
+            });
+
+            // 幾何尺寸轉換為公尺 (SI 單位制)
+            const L = state.hs.length / 1000;
+            const W = state.hs.width / 1000;
+            const H = state.hs.height / 1000;
+            const tBase = Math.min(H * 0.6, state.hs.baseThickness / 1000);
+            const Hfin = Math.max(0.002, H - tBase);
+            const N = state.hs.finCount;
+            const tFin = state.hs.finThickness / 1000;
+
+            const dir = state.cooling.direction;
+            const isXFlow = (dir === '+X' || dir === '-X');
+            const span = isXFlow ? W : L;     // 鰭片陣列排列寬度
+            const flowLen = isXFlow ? L : W;  // 單片鰭片長度
+
+            // 鰭片間距 (Gap)
+            const finGap = Math.max(0.0005, (span - N * tFin) / Math.max(1, N - 1));
+
+            // 總散熱表面積 A_total (m²) = 鰭片雙面 + 鰭片頂端 + 底板暴露溝槽面積
+            const areaFins = N * (2 * Hfin * flowLen + tFin * flowLen);
+            const areaBaseExposed = Math.max(0, (span - N * tFin)) * flowLen;
+            const areaTotal = areaFins + areaBaseExposed;
+
+            // 體積與重量計算 (g)
+            const volBase_cm3 = (L * 100) * (W * 100) * (tBase * 100);
+            const volFins_cm3 = N * (tFin * 100) * (Hfin * 100) * (flowLen * 100);
+            let weight_g = 0;
+            if (state.material === 'hybrid') {
+                weight_g = volBase_cm3 * 8.96 + volFins_cm3 * 2.70;
+            } else {
+                weight_g = (volBase_cm3 + volFins_cm3) * mat.density;
+            }
+
+            // 對流熱傳係數 h (W/m²·K) 計算
+            let hConv = 8.0; // 預設自然對流基礎值
+            let airVelocity = 0;
+
+            if (state.cooling.mode === 'passive') {
+                // 自然對流 (Elenbaas 平行平板自然對流關聯式簡化)
+                // 間距過窄 (<4mm) 時邊界層阻力大增，h 急劇下降
+                const gapRatio = Math.min(1.2, finGap / 0.007);
+                hConv = (6.5 + 3.2 * Math.pow(Hfin / 0.05, 0.25)) * Math.pow(gapRatio, 1.35);
+            } else {
+                // 強制對流：由 CFM 與有效進風截面積換算風速 V (m/s)
+                const cfm = state.cooling.fanCFM;
+                const flowRate_m3s = cfm * 0.000471947;
+                const fanArea = Math.pow(state.cooling.fanSize / 1000, 2);
+                const ductArea = (dir === 'TOP') ? (L * W) : (span * Hfin);
+                // 考慮風扇與散熱片尺寸匹配度 (Bypass 旁通效應)
+                const captureRatio = Math.min(1.0, (fanArea / Math.max(0.0005, ductArea)) * 0.85 + 0.15);
+                airVelocity = (flowRate_m3s / Math.max(0.0005, fanArea)) * captureRatio;
+                // 若間距過密 (<1.2mm) 產生靜壓背壓懲罰
+                const pressurePenalty = finGap < 0.0014 ? Math.pow(finGap / 0.0014, 0.8) : 1.0;
+                airVelocity *= pressurePenalty;
+
+                // 平板層流/紊流混合對流係數經驗公式
+                const impingementBoost = (dir === 'TOP') ? 1.18 : 1.0;
+                hConv = (12.5 + 24.5 * Math.pow(airVelocity, 0.72) * Math.pow(0.05 / Math.max(0.02, flowLen), 0.2)) * impingementBoost;
+            }
+
+            document.getElementById('cfmSliderLabel').textContent = state.cooling.fanCFM;
+            document.getElementById('airflowVelLabel').textContent = airVelocity.toFixed(1);
+
+            // 鰭片效率 Fin Efficiency: eta_f = tanh(m * H_fin) / (m * H_fin)
+            const m = Math.sqrt((2 * hConv) / (mat.kFin * tFin));
+            const mH = m * Hfin;
+            const finEff = mH > 0.001 ? (Math.tanh(mH) / mH) : 1.0;
+
+            // 有效散熱面積 A_eff
+            const areaEff = areaBaseExposed + finEff * areaFins;
+
+            // 1. 對流熱阻 R_conv (°C/W)
+            const rConv = 1 / (hConv * areaEff);
+
+            // 2. 底板一維傳導熱阻 R_cond (°C/W)
+            const rCondBase = tBase / (mat.kBase * L * W);
+
+            // 散熱片平均均溫 (Heatsink Bulk Base Temperature)
+            const totalPower = state.heatSources.reduce((acc, s) => acc + s.power, 0);
+            const baseAvgTemp = state.ambientTemp + totalPower * (rConv + rCondBase);
+
+            // 3. 針對每個獨立熱源計算「局部擴散熱阻 (Lee-Song Spreading Resistance)」與局部最高溫度
+            let maxPredictedTemp = baseAvgTemp;
+            let worstMargin = 999;
+            const sourceDetails = state.heatSources.map(src => {
+                const aSrc = (src.w / 1000) * (src.d / 1000);
+                const aPlate = L * W;
+                const rEqSrc = Math.sqrt(aSrc / Math.PI);
+                const rEqPlate = Math.sqrt(aPlate / Math.PI);
+                const epsilon = Math.min(0.99, rEqSrc / rEqPlate);
+                const tau = tBase / rEqPlate;
+                const bi = (hConv * rEqPlate) / mat.kBase;
+                const lambda = Math.PI + 1 / (Math.sqrt(Math.PI) * epsilon);
+                const phi = (Math.tanh(lambda * tau) + lambda / bi) / (1 + (lambda / bi) * Math.tanh(lambda * tau));
+                const rSpread = ((1 - epsilon) * phi) / (Math.sqrt(Math.PI) * mat.kBase * rEqSrc);
+
+                // 熱源間熱耦合效應 (相鄰熱源重疊/靠近溫升疊加)
+                let couplingTemp = 0;
+                state.heatSources.forEach(other => {
+                    if (other.id !== src.id) {
+                        const dist = Math.hypot((src.x - other.x)/1000, (src.z - other.z)/1000);
+                        couplingTemp += (other.power / (2 * Math.PI * mat.kBase * Math.max(0.015, dist + tBase))) * 0.35;
+                    }
+                });
+
+                const predTemp = baseAvgTemp + src.power * rSpread + couplingTemp;
+                const margin = src.targetTemp - predTemp;
+                if (predTemp > maxPredictedTemp) maxPredictedTemp = predTemp;
+                if (margin < worstMargin) worstMargin = margin;
+
+                return {
+                    ...src,
+                    predTemp,
+                    margin,
+                    rSpread
+                };
+            });
+
+            // 系統等效總熱阻 R_th_total = (T_max - T_amb) / TotalPower
+            const rTotalEff = totalPower > 0 ? (maxPredictedTemp - state.ambientTemp) / totalPower : (rConv + rCondBase);
+
+            state.simResults = {
+                rTotalEff,
+                rConv,
+                baseAvgTemp,
+                maxPredictedTemp,
+                worstMargin,
+                areaTotal_cm2: areaTotal * 10000,
+                weight_g,
+                finGap_mm: finGap * 1000,
+                finEff_pct: finEff * 100,
+                hConv,
+                airVelocity,
+                sourceDetails
+            };
+
+            updateDashboardUI();
+        }
+
+        function updateDashboardUI() {
+            const res = state.simResults;
+            document.getElementById('resRth').textContent = res.rTotalEff.toFixed(2);
+            document.getElementById('resMaxTemp').textContent = res.maxPredictedTemp.toFixed(1);
+            document.getElementById('resArea').textContent = Math.round(res.areaTotal_cm2);
+            document.getElementById('resWeight').textContent = Math.round(res.weight_g);
+            document.getElementById('resPitch').textContent = res.finGap_mm.toFixed(1);
+            document.getElementById('resFinEff').textContent = Math.round(res.finEff_pct);
+            document.getElementById('hudDimLabel').textContent = `${state.hs.length} × ${state.hs.width} × ${state.hs.height} mm | ${state.hs.finCount} Fins`;
+
+            // 狀態燈號更新
+            const statusCard = document.getElementById('statusCard');
+            const statusIcon = document.getElementById('statusIcon');
+            const statusText = document.getElementById('statusText');
+            const maxTempBox = document.getElementById('resMaxTempBox');
+
+            if (res.worstMargin >= 8) {
+                statusCard.className = 'bg-emerald-950/40 border border-emerald-500/40 rounded-lg p-2.5 flex flex-col justify-between';
+                statusIcon.className = 'fa-solid fa-circle-check text-emerald-400';
+                statusText.className = 'text-sm font-bold text-emerald-400 mt-0.5';
+                statusText.textContent = `PASS (+${res.worstMargin.toFixed(1)}°C 餘裕)`;
+                maxTempBox.className = 'text-base sm:text-lg font-mono font-bold text-emerald-400 mt-0.5';
+            } else if (res.worstMargin >= 0) {
+                statusCard.className = 'bg-amber-950/40 border border-amber-500/50 rounded-lg p-2.5 flex flex-col justify-between';
+                statusIcon.className = 'fa-solid fa-triangle-exclamation text-amber-400';
+                statusText.className = 'text-sm font-bold text-amber-400 mt-0.5';
+                statusText.textContent = `WARNING (僅餘 ${res.worstMargin.toFixed(1)}°C)`;
+                maxTempBox.className = 'text-base sm:text-lg font-mono font-bold text-amber-400 mt-0.5';
+            } else {
+                statusCard.className = 'bg-red-950/50 border border-red-500/60 rounded-lg p-2.5 flex flex-col justify-between';
+                statusIcon.className = 'fa-solid fa-circle-xmark text-red-400';
+                statusText.className = 'text-sm font-bold text-red-400 mt-0.5';
+                statusText.textContent = `OVERHEAT (超溫 ${Math.abs(res.worstMargin).toFixed(1)}°C)`;
+                maxTempBox.className = 'text-base sm:text-lg font-mono font-bold text-red-400 mt-0.5';
+            }
+
+            // 更新各熱源預測溫度列表
+            const perSrcEl = document.getElementById('perSourceResults');
+            perSrcEl.innerHTML = res.sourceDetails.map(s => {
+                const ok = s.margin >= 0;
+                const badgeColor = ok ? 'text-emerald-400' : 'text-red-400 font-bold';
+                return `<span class="inline-flex items-center gap-1 bg-cad-panel px-2 py-0.5 rounded border border-gray-700">
+                    <span class="w-2 h-2 rounded-full" style="background:${s.color}"></span>
+                    <span class="text-gray-300">${s.name}:</span>
+                    <span class="${badgeColor}">${s.predTemp.toFixed(1)}°C</span>
+                    <span class="text-gray-500 text-[10px]">/${s.targetTemp}°C</span>
+                </span>`;
+            }).join('');
+
+            // 智慧工程建議
+            const adviceEl = document.getElementById('engineeringAdvice');
+            let advice = '散熱幾何與流場匹配良好。';
+            if (res.worstMargin < 0) {
+                if (state.cooling.mode === 'passive') {
+                    advice = '建議切換為「有風扇主動散熱」或增加散熱器高度 H 以提升自然對流面積。';
+                } else if (state.material === 'al6063' || state.material === 'al6061') {
+                    advice = '熱源局部熱通量高，建議改用「銅底鋁鰭」降低擴散熱阻，或提高風扇 CFM。';
+                } else {
+                    advice = '總功耗超出目前體積散熱極限，建議加大 L×W×H 尺寸或採用高風量風扇。';
+                }
+            } else if (state.cooling.mode === 'passive' && res.finGap_mm < 5.0) {
+                advice = '自然對流模式下鰭片間距過密 (<5mm)，易阻礙熱空氣上升，建議減少鰭片數。';
+            } else if (res.finEff_pct < 75) {
+                advice = '鰭片過高或過薄導致末端效率低 (<75%)，建議增加鰭片厚度或改用純銅材質。';
+            }
+            adviceEl.innerHTML = `<i class="fa-solid fa-lightbulb text-amber-400"></i><span>${advice}</span>`;
+
+            // 更新溫度雲圖圖例
+            document.getElementById('legendMinTemp').textContent = `${state.ambientTemp}°C`;
+            const midT = (state.ambientTemp + res.maxPredictedTemp) / 2;
+            document.getElementById('legendMidTemp').textContent = `${midT.toFixed(0)}°C`;
+            document.getElementById('legendMaxTemp').textContent = `${res.maxPredictedTemp.toFixed(0)}°C`;
+        }
+
+        /**
+         * ============================================================================
+         * 6. Three.js 3D 渲染引擎與動態氣流視覺化 (3D CAD Viewport)
+         * ============================================================================
+         */
+        let scene, camera, renderer, controls;
+        let heatsinkGroup, fanGroup, fanBladesMesh, heatSourceGroup, airflowParticles, dimLinesGroup;
+        let particleData = [];
+
+        function initThreeJS() {
+            const container = document.getElementById('threeContainer');
+            const w = container.clientWidth;
+            const h = container.clientHeight;
+
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x080b12);
+            scene.fog = new THREE.FogExp2(0x080b12, 0.0012);
+
+            camera = new THREE.PerspectiveCamera(42, w / h, 1, 2500);
+            camera.position.set(145, 115, 155);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+            renderer.setSize(w, h);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            container.appendChild(renderer.domElement);
+
+            // OrbitControls (滑鼠與觸控 360° 旋轉/縮放/平移)
+            controls = new THREE.OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.07;
+            controls.minDistance = 40;
+            controls.maxDistance = 800;
+
+            // 工程級三點照明系統 (呈現金屬高光與邊緣輪廓)
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.55);
+            scene.add(ambientLight);
+
+            const keyLight = new THREE.DirectionalLight(0xffffff, 0.9);
+            keyLight.position.set(120, 200, 140);
+            keyLight.castShadow = true;
+            scene.add(keyLight);
+
+            const fillLight = new THREE.DirectionalLight(0x60a5fa, 0.45);
+            fillLight.position.set(-150, 80, -120);
+            scene.add(fillLight);
+
+            const bottomRimLight = new THREE.DirectionalLight(0xf97316, 0.35);
+            bottomRimLight.position.set(0, -120, 60);
+            scene.add(bottomRimLight);
+
+            // 地面工程網格與 XYZ 座標軸
+            const gridHelper = new THREE.GridHelper(320, 32, 0x1e293b, 0x111827);
+            gridHelper.position.y = -15;
+            scene.add(gridHelper);
+
+            const axesHelper = new THREE.AxesHelper(45);
+            axesHelper.position.set(-85, -14, -85);
+            scene.add(axesHelper);
+
+            // 群組初始化
+            heatsinkGroup = new THREE.Group();
+            heatSourceGroup = new THREE.Group();
+            fanGroup = new THREE.Group();
+            dimLinesGroup = new THREE.Group();
+            scene.add(heatsinkGroup);
+            scene.add(heatSourceGroup);
+            scene.add(fanGroup);
+            scene.add(dimLinesGroup);
+
+            build3DScene();
+            animate3D();
+        }
+
+        // 溫度轉彩虹雲圖顏色 (藍 -> 青 -> 綠 -> 黃 -> 紅)
+        function tempToColor(temp, minT, maxT) {
+            const t = Math.max(0, Math.min(1, (temp - minT) / Math.max(1, maxT - minT)));
+            const color = new THREE.Color();
+            // HSL: 0.66 (藍) -> 0.0 (紅)
+            color.setHSL((1.0 - t) * 0.66, 0.9, 0.5);
+            return color;
+        }
+
+        // 重建 3D 散熱片、熱源、風扇與氣流粒子
+        function build3DScene() {
+            // 清空舊幾何體
+            clearGroup(heatsinkGroup);
+            clearGroup(heatSourceGroup);
+            clearGroup(fanGroup);
+            clearGroup(dimLinesGroup);
+            if (airflowParticles) {
+                scene.remove(airflowParticles);
+                airflowParticles = null;
+            }
+
+            const L = state.hs.length;
+            const W = state.hs.width;
+            const H = state.hs.height;
+            const tBase = Math.min(H * 0.6, state.hs.baseThickness);
+            const Hfin = Math.max(2, H - tBase);
+            const N = state.hs.finCount;
+            const tFin = state.hs.finThickness;
+            const matInfo = MATERIALS[state.material];
+            const isThermal = state.renderMode === 'thermal';
+
+            const res = state.simResults;
+            const minT = state.ambientTemp;
+            const maxT = Math.max(minT + 5, res.maxPredictedTemp || 85);
+
+            // 1. 建立底板 (Base Plate)
+            const baseGeo = new THREE.BoxGeometry(L, tBase, W);
+            let baseMat;
+            if (isThermal) {
+                baseMat = new THREE.MeshStandardMaterial({
+                    color: tempToColor(res.baseAvgTemp || 60, minT, maxT),
+                    roughness: 0.4,
+                    metalness: 0.2
+                });
+            } else {
+                baseMat = new THREE.MeshStandardMaterial({
+                    color: matInfo.colorBase,
+                    metalness: matInfo.metalness,
+                    roughness: matInfo.roughness
+                });
+            }
+            const baseMesh = new THREE.Mesh(baseGeo, baseMat);
+            baseMesh.position.set(0, tBase / 2, 0);
+            baseMesh.castShadow = true;
+            baseMesh.receiveShadow = true;
+            heatsinkGroup.add(baseMesh);
+
+            // 2. 建立鰭片陣列 (Fins) - 依據風流方向自動順向排列
+            const dir = state.cooling.direction;
+            const isXFlow = (dir === '+X' || dir === '-X');
+            const span = isXFlow ? W : L;
+            const flowLen = isXFlow ? L : W;
+            const finGap = (span - N * tFin) / Math.max(1, N - 1);
+
+            const finGeo = isXFlow
+                ? new THREE.BoxGeometry(flowLen, Hfin, tFin)
+                : new THREE.BoxGeometry(tFin, Hfin, flowLen);
+
+            // 若為溫度雲圖，鰭片呈現從底部高溫到頂部低溫的垂直漸層
+            let finMat;
+            if (isThermal) {
+                const finAvgTemp = minT + (res.baseAvgTemp - minT) * (res.finEff_pct / 100) * 0.85;
+                finMat = new THREE.MeshStandardMaterial({
+                    color: tempToColor(finAvgTemp, minT, maxT),
+                    roughness: 0.45,
+                    metalness: 0.15
+                });
+            } else {
+                finMat = new THREE.MeshStandardMaterial({
+                    color: matInfo.colorFin,
+                    metalness: matInfo.metalness,
+                    roughness: matInfo.roughness
+                });
+            }
+
+            const startOffset = -span / 2 + tFin / 2;
+            for (let i = 0; i < N; i++) {
+                const posOffset = startOffset + i * (tFin + finGap);
+                const finMesh = new THREE.Mesh(finGeo, finMat);
+                if (isXFlow) {
+                    finMesh.position.set(0, tBase + Hfin / 2, posOffset);
+                } else {
+                    finMesh.position.set(posOffset, tBase + Hfin / 2, 0);
+                }
+                finMesh.castShadow = true;
+                finMesh.receiveShadow = true;
+                heatsinkGroup.add(finMesh);
+            }
+
+            // 3. 建立底部發光熱源方塊 (Heat Sources)
+            (res.sourceDetails || state.heatSources).forEach(src => {
+                const srcH = 2.4;
+                const sGeo = new THREE.BoxGeometry(src.w, srcH, src.d);
+                const sColor = isThermal
+                    ? tempToColor(src.predTemp || 80, minT, maxT)
+                    : new THREE.Color(src.color);
+                const sMat = new THREE.MeshStandardMaterial({
+                    color: sColor,
+                    emissive: sColor,
+                    emissiveIntensity: 0.55,
+                    roughness: 0.3
+                });
+                const sMesh = new THREE.Mesh(sGeo, sMat);
+                sMesh.position.set(src.x, -srcH / 2 - 0.1, src.z);
+                heatSourceGroup.add(sMesh);
+            });
+
+            // 4. 建立 3D 風扇模型 (僅有風扇模式顯示)
+            fanBladesMesh = null;
+            if (state.cooling.mode === 'active') {
+                build3DFan(L, W, H);
+            }
+
+            // 5. 建立尺寸標註外框線 (Wireframe Bounding Box)
+            const boxEdges = new THREE.EdgesGeometry(new THREE.BoxGeometry(L, H, W));
+            const lineMat = new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.22 });
+            const wireBox = new THREE.LineSegments(boxEdges, lineMat);
+            wireBox.position.set(0, H / 2, 0);
+            dimLinesGroup.add(wireBox);
+
+            // 6. 建立動態氣流粒子系統 (Airflow Stream Particles)
+            buildAirflowParticles(L, W, H);
+        }
+
+        function build3DFan(L, W, H) {
+            const fSize = state.cooling.fanSize;
+            const fDepth = state.cooling.fanDepth;
+            const dir = state.cooling.direction;
+            const gapFromHS = 4;
+
+            const assembly = new THREE.Group();
+
+            // 半透明風扇外框 (Shroud)
+            const frameGeo = new THREE.BoxGeometry(fSize, fSize, fDepth);
+            const frameMat = new THREE.MeshStandardMaterial({
+                color: 0x1e293b,
+                transparent: true,
+                opacity: 0.45,
+                roughness: 0.4,
+                metalness: 0.5
+            });
+            const frameMesh = new THREE.Mesh(frameGeo, frameMat);
+            const frameEdges = new THREE.LineSegments(
+                new THREE.EdgesGeometry(frameGeo),
+                new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.6 })
+            );
+            assembly.add(frameMesh);
+            assembly.add(frameEdges);
+
+            // 中心馬達軸心 (Hub) + 7 片傾斜扇葉
+            const bladesGroup = new THREE.Group();
+            const hubGeo = new THREE.CylinderGeometry(fSize * 0.18, fSize * 0.18, fDepth * 0.75, 16);
+            hubGeo.rotateX(Math.PI / 2);
+            const bladeMat = new THREE.MeshStandardMaterial({ color: 0x06b6d4, roughness: 0.3, metalness: 0.6 });
+            const hubMesh = new THREE.Mesh(hubGeo, bladeMat);
+            bladesGroup.add(hubMesh);
+
+            const numBlades = 7;
+            const bladeLen = fSize * 0.28;
+            const bladeGeo = new THREE.BoxGeometry(bladeLen, fSize * 0.12, 1.2);
+            for (let i = 0; i < numBlades; i++) {
+                const angle = (i / numBlades) * Math.PI * 2;
+                const bContainer = new THREE.Group();
+                bContainer.rotation.z = angle;
+                const bMesh = new THREE.Mesh(bladeGeo, bladeMat);
+                bMesh.position.x = fSize * 0.31;
+                bMesh.rotation.x = 0.48; // 葉片攻角
+                bContainer.add(bMesh);
+                bladesGroup.add(bContainer);
+            }
+            assembly.add(bladesGroup);
+            fanBladesMesh = bladesGroup;
+
+            // 依據風流方向放置風扇位置與旋轉角度
+            if (dir === '+X') {
+                assembly.rotation.y = Math.PI / 2;
+                assembly.position.set(-L / 2 - fDepth / 2 - gapFromHS, Math.max(fSize / 2, H / 2), 0);
+            } else if (dir === '-X') {
+                assembly.rotation.y = -Math.PI / 2;
+                assembly.position.set(L / 2 + fDepth / 2 + gapFromHS, Math.max(fSize / 2, H / 2), 0);
+            } else if (dir === '+Z') {
+                assembly.position.set(0, Math.max(fSize / 2, H / 2), -W / 2 - fDepth / 2 - gapFromHS);
+            } else if (dir === '-Z') {
+                assembly.rotation.y = Math.PI;
+                assembly.position.set(0, Math.max(fSize / 2, H / 2), W / 2 + fDepth / 2 + gapFromHS);
+            } else if (dir === 'TOP') {
+                assembly.rotation.x = Math.PI / 2;
+                assembly.position.set(0, H + fDepth / 2 + gapFromHS, 0);
+            }
+
+            fanGroup.add(assembly);
+        }
+
+        function buildAirflowParticles(L, W, H) {
+            const count = 140;
+            const positions = new Float32Array(count * 3);
+            const colors = new Float32Array(count * 3);
+            particleData = [];
+
+            for (let i = 0; i < count; i++) {
+                const p = {
+                    progress: Math.random(),
+                    offsetU: (Math.random() - 0.5),
+                    offsetV: Math.random(),
+                    speed: 0.008 + Math.random() * 0.008
+                };
+                particleData.push(p);
+                updateSingleParticle(i, p, positions, colors, L, W, H);
+            }
+
+            const geo = new THREE.BufferGeometry();
+            geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+            geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
+            const mat = new THREE.PointsMaterial({
+                size: 3.2,
+                vertexColors: true,
+                transparent: true,
+                opacity: 0.85
+            });
+
+            airflowParticles = new THREE.Points(geo, mat);
+            scene.add(airflowParticles);
+        }
+
+        function updateSingleParticle(idx, p, posArr, colArr, L, W, H) {
+            const t = p.progress;
+            const isPassive = state.cooling.mode === 'passive';
+            const dir = state.cooling.direction;
+            const margin = 25;
+
+            let x = 0, y = 0, z = 0;
+            if (isPassive) {
+                // 自然對流：從四周底部吸入，穿過鰭片向上飄升
+                x = p.offsetU * L * 0.9;
+                z = ((idx % 10) / 10 - 0.5) * W * 0.9;
+                y = 2 + t * (H + 45);
+            } else if (dir === '+X' || dir === '-X') {
+                const sign = dir === '+X' ? 1 : -1;
+                x = sign * (-L / 2 - margin + t * (L + margin * 2));
+                y = state.hs.baseThickness + p.offsetV * (H - state.hs.baseThickness);
+                z = p.offsetU * W * 0.92;
+            } else if (dir === '+Z' || dir === '-Z') {
+                const sign = dir === '+Z' ? 1 : -1;
+                z = sign * (-W / 2 - margin + t * (W + margin * 2));
+                y = state.hs.baseThickness + p.offsetV * (H - state.hs.baseThickness);
+                x = p.offsetU * L * 0.92;
+            } else if (dir === 'TOP') {
+                // 下吹氣流：從頂部向下進入鰭片後往兩側散開
+                if (t < 0.5) {
+                    const subT = t * 2;
+                    x = p.offsetU * L * 0.65;
+                    z = ((idx % 10) / 10 - 0.5) * W * 0.65;
+                    y = H + 25 - subT * (H + 20 - state.hs.baseThickness);
+                } else {
+                    const subT = (t - 0.5) * 2;
+                    const sideSign = p.offsetU >= 0 ? 1 : -1;
+                    x = p.offsetU * L * 0.65 + sideSign * subT * (L * 0.45);
+                    z = ((idx % 10) / 10 - 0.5) * W * 0.85;
+                    y = state.hs.baseThickness + 3 + subT * 8;
+                }
+            }
+
+            posArr[idx * 3] = x;
+            posArr[idx * 3 + 1] = y;
+            posArr[idx * 3 + 2] = z;
+
+            // 顏色漸變：冷風藍色 (0.58) -> 吸熱後橘紅色 (0.04)
+            const c = new THREE.Color();
+            c.setHSL(0.58 * (1 - t) + 0.03 * t, 0.95, 0.58);
+            colArr[idx * 3] = c.r;
+            colArr[idx * 3 + 1] = c.g;
+            colArr[idx * 3 + 2] = c.b;
+        }
+
+        function clearGroup(grp) {
+            while (grp.children.length > 0) {
+                const obj = grp.children[0];
+                if (obj.geometry) obj.geometry.dispose();
+                grp.remove(obj);
+            }
+        }
+
+        function animate3D() {
+            requestAnimationFrame(animate3D);
+            controls.update();
+
+            // 風扇葉片旋轉動畫
+            if (fanBladesMesh && state.cooling.mode === 'active') {
+                const spinSpeed = 0.08 + (state.cooling.fanCFM / 150) * 0.25;
+                fanBladesMesh.rotation.z -= spinSpeed;
+            }
+
+            // 氣流粒子流動動畫
+            if (airflowParticles && particleData.length > 0) {
+                const posAttr = airflowParticles.geometry.attributes.position;
+                const colAttr = airflowParticles.geometry.attributes.color;
+                const speedMult = state.cooling.mode === 'passive' ? 0.45 : (0.7 + state.cooling.fanCFM / 55);
+                const L = state.hs.length;
+                const W = state.hs.width;
+                const H = state.hs.height;
+
+                for (let i = 0; i < particleData.length; i++) {
+                    const p = particleData[i];
+                    p.progress += p.speed * speedMult;
+                    if (p.progress > 1) p.progress -= 1;
+                    updateSingleParticle(i, p, posAttr.array, colAttr.array, L, W, H);
+                }
+                posAttr.needsUpdate = true;
+                colAttr.needsUpdate = true;
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        // 3D 視角快速切換
+        function setCameraView(view) {
+            const dist = Math.max(state.hs.length, state.hs.width, state.hs.height) * 1.85;
+            controls.target.set(0, state.hs.height / 3, 0);
+            if (view === 'iso') {
+                camera.position.set(dist * 0.85, dist * 0.7, dist * 0.9);
+            } else if (view === 'top') {
+                camera.position.set(0, dist * 1.35, 0.01);
+            } else if (view === 'side') {
+                camera.position.set(0, state.hs.height * 0.6, dist * 1.35);
+            } else if (view === 'bottom') {
+                camera.position.set(dist * 0.5, -dist * 0.95, dist * 0.6);
+            }
+            controls.update();
+        }
+
+        // 切換材質原色與溫度雲圖模式
+        function setRenderMode(mode) {
+            state.renderMode = mode;
+            const btnMat = document.getElementById('btnModeMaterial');
+            const btnTherm = document.getElementById('btnModeThermal');
+            const legend = document.getElementById('thermalLegend');
+
+            if (mode === 'material') {
+                btnMat.className = 'px-2.5 py-1 text-xs rounded bg-blue-600 text-white font-medium transition cursor-pointer';
+                btnTherm.className = 'px-2.5 py-1 text-xs rounded hover:bg-gray-700 text-gray-300 font-medium transition cursor-pointer';
+                legend.classList.add('hidden');
+            } else {
+                btnTherm.className = 'px-2.5 py-1 text-xs rounded bg-orange-600 text-white font-medium transition cursor-pointer';
+                btnMat.className = 'px-2.5 py-1 text-xs rounded hover:bg-gray-700 text-gray-300 font-medium transition cursor-pointer';
+                legend.classList.remove('hidden');
+            }
+            build3DScene();
+        }
+
+        /**
+         * ============================================================================
+         * 7. 整合更新與設計報告匯出 (Main Update & Export)
+         * ============================================================================
+         */
+        function updateSimulation(rebuild3D = true) {
+            runThermalCalculation();
+            if (rebuild3D && scene) {
+                build3DScene();
+            }
+            // 若比較面板開啟中，同步更新所有對比卡片的數據與最佳方案高亮
+            const drawer = document.getElementById('comparisonDrawer');
+            if (drawer && !drawer.classList.contains('hidden') && state.comparisonScenarios.length > 0) {
+                renderComparisonCards();
+            }
+        }
+
+        function exportDesignReport() {
+            const res = state.simResults;
+            const mat = MATERIALS[state.material];
+            const totalPower = state.heatSources.reduce((a, b) => a + b.power, 0);
+
+            const reportObj = {
+                project: "ThermoCAD 3D Heatsink Design Report",
+                timestamp: new Date().toLocaleString('zh-TW'),
+                environment: {
+                    ambientTemp_C: state.ambientTemp
+                },
+                heatsinkDimensions: {
+                    length_L_mm: state.hs.length,
+                    width_W_mm: state.hs.width,
+                    height_H_mm: state.hs.height,
+                    baseThickness_mm: state.hs.baseThickness,
+                    finCount: state.hs.finCount,
+                    finThickness_mm: state.hs.finThickness,
+                    finGap_mm: Number(res.finGap_mm.toFixed(2)),
+                    totalSurfaceArea_cm2: Math.round(res.areaTotal_cm2),
+                    estimatedWeight_g: Math.round(res.weight_g)
+                },
+                material: {
+                    type: mat.name,
+                    k_Base_WmK: mat.kBase,
+                    k_Fin_WmK: mat.kFin
+                },
+                coolingSetup: {
+                    mode: state.cooling.mode === 'active' ? 'Active Fan (強制風冷)' : 'Passive Natural Convection (自然對流)',
+                    airflowDirection: state.cooling.direction,
+                    fanSpecs: state.cooling.mode === 'active' ? {
+                        dimensions_mm: `${state.cooling.fanSize}x${state.cooling.fanSize}x${state.cooling.fanDepth}`,
+                        airflow_CFM: state.cooling.fanCFM,
+                        effectiveVelocity_ms: Number(res.airVelocity.toFixed(2))
+                    } : 'None'
+                },
+                thermalSimulationResults: {
+                    totalPower_W: totalPower,
+                    systemThermalResistance_CW: Number(res.rTotalEff.toFixed(3)),
+                    convectionCoeff_h_Wm2K: Number(res.hConv.toFixed(1)),
+                    finEfficiency_pct: Number(res.finEff_pct.toFixed(1)),
+                    maxPredictedTemp_C: Number(res.maxPredictedTemp.toFixed(1)),
+                    status: res.worstMargin >= 0 ? 'PASS' : 'OVERHEAT',
+                    heatSources: res.sourceDetails.map(s => ({
+                        name: s.name,
+                        position_XZ_mm: [s.x, s.z],
+                        footprint_mm: `${s.w}x${s.d}`,
+                        power_W: s.power,
+                        targetMaxTemp_C: s.targetTemp,
+                        predictedTemp_C: Number(s.predTemp.toFixed(1)),
+                        safetyMargin_C: Number(s.margin.toFixed(1))
+                    }))
+                }
+            };
+
+            document.getElementById('modalContent').textContent = JSON.stringify(reportObj, null, 2);
+            document.getElementById('customModal').classList.remove('hidden');
+        }
+
+        function closeModal() {
+            document.getElementById('customModal').classList.add('hidden');
+        }
+
+        function copyReportText() {
+            const text = document.getElementById('modalContent').textContent;
+            const textarea = document.createElement('textarea');
+            textarea.value = text;
+            document.body.appendChild(textarea);
+            textarea.select();
+            document.execCommand('copy');
+            document.body.removeChild(textarea);
+            
+            const btn = event.currentTarget;
+            const origHTML = btn.innerHTML;
+            btn.innerHTML = '<i class="fa-solid fa-check"></i> 已複製到剪貼簿';
+            setTimeout(() => { btn.innerHTML = origHTML; }, 1800);
+        }
+
+        // 視窗大小改變時響應式重繪 2D 與 3D 畫布
+        window.addEventListener('resize', () => {
+            initSketchEditor();
+            if (camera && renderer) {
+                const container = document.getElementById('threeContainer');
+                camera.aspect = container.clientWidth / container.clientHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(container.clientWidth, container.clientHeight);
+            }
+        });
+
+        // 頁面載入後初始化所有模組
+        window.onload = function () {
+            initSketchEditor();
+            renderHeatSourceList();
+            autoOptimizeGeometry(false);
+            runThermalCalculation();
+            initThreeJS();
+        };
+    </script>
+</body>
+</html>

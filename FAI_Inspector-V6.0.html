@@ -1,0 +1,1034 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FAI 尺寸判讀器</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<style>
+:root{
+  --paper:#F4F6F4; --card:#FFFFFF; --ink:#16211E; --ink-2:#5A6763;
+  --rule:#D6DCD7; --band:#E7ECE8; --ok:#0E6E5C; --warn:#B87309; --ng:#BE342B;
+  --mono:ui-monospace,"SF Mono",Consolas,"Courier New",monospace;
+  --sans:"Segoe UI","Microsoft JhengHei","PingFang TC",system-ui,sans-serif;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--sans);font-size:14px;line-height:1.55}
+.wrap{max-width:1180px;margin:0 auto;padding:28px 20px 80px}
+header{border-bottom:2px solid var(--ink);padding-bottom:14px;margin-bottom:22px}
+.eyebrow{font-family:var(--mono);font-size:11px;letter-spacing:.22em;text-transform:uppercase;color:var(--ink-2)}
+h1{font-size:27px;margin:6px 0 4px;letter-spacing:-.01em}
+header p{margin:0;color:var(--ink-2);font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media (max-width:820px){header p{white-space:normal}}
+.panel{background:var(--card);border:1px solid var(--rule);border-radius:2px;padding:18px;margin-bottom:18px}
+.panel h2{font-family:var(--mono);font-size:11px;letter-spacing:.2em;text-transform:uppercase;color:var(--ink-2);margin:0 0 12px;font-weight:600}
+#drop{border:1.5px dashed var(--rule);border-radius:2px;padding:32px 20px;text-align:center;cursor:pointer;transition:.15s;background:#FBFCFB}
+#drop:hover,#drop.over{border-color:var(--ok);background:#F1F7F4}
+#drop strong{display:block;font-size:16px;margin-bottom:4px}
+#drop span{color:var(--ink-2);font-size:13px}
+.controls{display:flex;flex-wrap:wrap;gap:18px;align-items:center;margin-top:16px;padding-top:16px;border-top:1px solid var(--rule)}
+.ctrl{display:flex;align-items:center;gap:9px}
+.ctrl label,.lbl{font-family:var(--mono);font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-2)}
+input[type=range]{width:140px;accent-color:var(--warn)}
+input[type=password]{font-family:var(--mono);font-size:12px;padding:7px 9px;border:1px solid var(--rule);border-radius:2px;width:250px}
+select{font-family:var(--mono);font-size:12px;padding:6px;border:1px solid var(--rule);background:#fff}
+.pct{font-family:var(--mono);font-weight:700;min-width:44px}
+button{font-family:var(--sans);font-size:13px;border:1px solid var(--ink);background:var(--ink);color:#fff;padding:8px 16px;border-radius:2px;cursor:pointer}
+button.ghost{background:transparent;color:var(--ink)}
+button:disabled{opacity:.35;cursor:not-allowed}
+button:hover:not(:disabled){opacity:.86}
+#progWrap{display:none;margin-bottom:16px}
+#progWrap .progmeta{margin:0 0 6px}
+#progWrap.done .bar i{background:var(--ok)}
+.bar{height:8px;background:var(--band);border-radius:99px;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:var(--ok);transition:width .25s}
+.progmeta{display:flex;justify-content:space-between;font-family:var(--mono);font-size:11.5px;color:var(--ink-2);margin-top:7px}
+.filelist{margin-top:0;font-family:var(--mono);font-size:12px}
+.srcgrid{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:stretch}
+@media (max-width:820px){.srcgrid{grid-template-columns:1fr}}
+.srcgrid>#drop{display:flex;flex-direction:column;justify-content:center;padding:24px 20px;min-height:160px}
+.srcbox{border:1px solid var(--rule);border-radius:2px;padding:12px 14px;background:#fff;display:flex;flex-direction:column;min-height:160px}
+.srcbox #fileList{flex:1;overflow:auto;max-height:260px}
+.filelist .empty{border:none;color:var(--ink-2);display:block;padding-top:6px}
+.fdel{border:none;background:none;color:var(--ink-2);cursor:pointer;font-size:13px;line-height:1;padding:0 0 0 8px}
+.fdel:hover{color:var(--ng)}
+.fmeta{display:flex;gap:10px;align-items:center;white-space:nowrap}
+.filelist .fname{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.filelist div{display:flex;justify-content:space-between;gap:12px;padding:4px 0;border-bottom:1px dotted var(--rule)}
+.st-wait{color:var(--ink-2)}.st-run{color:var(--warn)}.st-done{color:var(--ok)}.st-err{color:var(--ng)}
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th{font-family:var(--mono);font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-2);text-align:center;font-weight:600;padding:7px 8px;border-bottom:1.5px solid var(--ink);white-space:nowrap}
+th.l{text-align:left}
+td{padding:7px 8px;border-bottom:1px solid var(--rule);vertical-align:middle}
+td.num{font-family:var(--mono);font-variant-numeric:tabular-nums;text-align:center;white-space:nowrap}
+td.l{text-align:left}
+td.mid{text-align:center}
+td.mid .tb,td.mid .tbcap{margin-left:auto;margin-right:auto}
+tbody tr:hover{background:#FAFBFA}
+tr.src td{border-bottom:1px solid var(--rule);padding:0 8px 6px;font-family:var(--mono);font-size:10.5px;color:var(--ink-2);word-break:break-all}
+.tag{font-family:var(--mono);font-size:10.5px;font-weight:700;letter-spacing:.08em;padding:2px 7px;border-radius:2px;white-space:nowrap}
+.t-ok{background:#E4F0EB;color:var(--ok)} .t-warn{background:#FBF0DC;color:var(--warn)}
+.t-ng{background:#F8E4E2;color:var(--ng)} .t-na{background:#EDEFEE;color:var(--ink-2)}
+.v-ok{color:var(--ink)} .v-warn{color:var(--warn);font-weight:700}
+.v-ng{color:var(--ng);font-weight:700;text-decoration:underline}
+.t-susp{background:#EAE6F5;color:#5B4A9E} .v-susp{color:#5B4A9E;font-weight:700;text-decoration:underline dotted}
+.tb .dot.s{background:#5B4A9E;width:9px;height:9px;margin:-4.5px 0 0 -4.5px}
+.tb{position:relative;height:16px;width:128px;background:var(--band);border-radius:2px}
+.tb .nom{position:absolute;top:-2px;bottom:-2px;left:50%;width:1px;background:var(--ink-2)}
+.tb .warnzone{position:absolute;top:0;bottom:0;background:#FBF0DC}
+.tb .dot{position:absolute;top:50%;width:7px;height:7px;margin:-3.5px 0 0 -3.5px;border-radius:99px;background:var(--ok);border:1px solid #fff}
+.tb .dot.w{background:var(--warn)} .tb .dot.n{background:var(--ng);width:9px;height:9px;margin:-4.5px 0 0 -4.5px}
+.tbcap{font-family:var(--mono);font-size:9.5px;color:var(--ink-2);display:flex;justify-content:space-between;width:128px;margin-top:2px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);margin-bottom:18px}
+.kpi{background:var(--card);padding:14px}
+.kpi b{display:block;font-family:var(--mono);font-size:26px;line-height:1.1;font-variant-numeric:tabular-nums}
+.kpi span{font-family:var(--mono);font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--ink-2)}
+details{border:1px solid var(--rule);background:var(--card);margin-bottom:12px;border-radius:2px}
+summary{cursor:pointer;padding:12px 16px;font-weight:600;display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap}
+summary::-webkit-details-marker{display:none}
+summary .meta{font-family:var(--mono);font-size:11px;color:var(--ink-2);font-weight:400}
+.detwrap{padding:0 16px 16px}
+.tablescroll{overflow-x:auto}
+.err{color:var(--ng);font-size:12.5px}
+.note{background:#FBF7EC;border-left:3px solid var(--warn);padding:10px 12px;font-size:12.5px;margin:12px 0}
+.pages{display:flex;flex-wrap:wrap;gap:12px;margin-top:10px}
+.pg{border:1px solid var(--rule);background:#fff}
+.pg img{display:block;width:100%;height:auto}
+.pg figcaption{font-family:var(--mono);font-size:10px;color:var(--ink-2);padding:3px 6px;border-top:1px solid var(--rule);display:flex;justify-content:space-between}
+#aiRow{display:none}
+#viewer{position:fixed;inset:0;background:rgba(12,18,16,.92);z-index:99;display:none;flex-direction:column}
+#viewer.on{display:flex}
+#vStage{flex:1;overflow:hidden;position:relative;cursor:grab;touch-action:none}
+#vStage.drag{cursor:grabbing}
+#vImg{position:absolute;top:0;left:0;transform-origin:0 0;image-rendering:auto;user-select:none;-webkit-user-drag:none;background:#fff}
+#vBar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:10px 14px;background:#0D1412;color:#E8EDEA;border-bottom:1px solid #2A3532}
+#vBar .name{font-family:var(--mono);font-size:12px;color:#9FB0AA;margin-right:auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#vBar button{background:transparent;border:1px solid #3B4844;color:#E8EDEA;padding:5px 11px;font-size:12px}
+#vBar button:hover{background:#1B2422}
+#vZoom{font-family:var(--mono);font-size:12px;min-width:56px;text-align:center}
+.pg a{display:block;cursor:zoom-in}
+@media print{#viewer{display:none!important}}
+@media print{
+  @page{size:A4;margin:12mm}
+  body{background:#fff}
+  .panel:not(#reportPanel),header p,#drop,.controls,#progWrap,#reportActions{display:none}
+  details{break-inside:avoid;border:none}
+  details:not([open])>summary::after{content:" （明細已收合）";font-weight:400;color:#888}
+  .pg{break-inside:avoid}
+  table{break-inside:auto} tr{break-inside:avoid} thead{display:table-header-group}
+}
+.pdfhead{border-bottom:2px solid var(--ink);padding-bottom:10px;margin-bottom:18px}
+.pdfhead h2{font-size:18px;margin:0 0 4px}
+.pdfhead .meta{font-family:var(--mono);font-size:11.5px;color:var(--ink-2)}
+.pdfdoc{background:#fff}
+.pdfdoc .tablescroll{overflow:visible}
+.pdfdoc details{border:none;background:#fff}
+.pdfdoc details>summary{list-style:none;cursor:default}
+.pdfdoc .actions{display:none}
+.pdfdoc .pg a{cursor:default}
+@media (max-width:640px){.tb,.tbcap{width:88px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <div class="eyebrow">First Article Inspection · 尺寸判讀</div>
+  <h1>FAI 尺寸判讀器</h1>
+  <p>讀承認書、量測報告與進料檢驗表，抓出規格與公差，逐點判定並標出貼近公差邊界的數值。</p>
+</header>
+
+<div class="panel">
+  <h2>來源資料</h2>
+  <div id="progWrap">
+    <div class="progmeta"><span id="progStage">準備中</span><span id="progPct">0%</span></div>
+    <div class="bar"><i id="barFill"></i></div>
+  </div>
+  <div class="srcgrid">
+    <div id="drop">
+      <strong>拖曳檔案到這裡，或點擊選檔</strong>
+      <span>支援 PDF、TXT、CSV，可一次多份</span>
+      <input type="file" id="fileInput" multiple accept=".pdf,.txt,.csv" hidden>
+    </div>
+    <div class="srcbox">
+      <div class="eyebrow" id="pickHead">已選檔案</div>
+      <div class="filelist" id="fileList"></div>
+    </div>
+  </div>
+
+  <div class="controls">
+    <div class="ctrl">
+      <span class="lbl">解析引擎</span>
+      <select id="engine">
+        <option value="local">本機解析（離線）</option>
+        <option value="ai">AI 解析（含掃描件辨識）</option>
+      </select>
+    </div>
+    <div class="ctrl">
+      <label for="thr">邊界警示門檻</label>
+      <input type="range" id="thr" min="50" max="95" step="5" value="90">
+      <span class="pct" id="thrVal">90%</span>
+    </div>
+    <div class="ctrl"><label><input type="checkbox" id="showSrc" checked style="accent-color:var(--ok)"> 顯示原始文字</label></div>
+    <div class="ctrl">
+      <span class="lbl" title="變更後需重新判讀才會生效">工程圖解析度</span>
+      <select id="imgRes">
+        <option value="3000">標準 3000px</option>
+        <option value="4200" selected>高 4200px</option>
+        <option value="5600">極高 5600px（檔案較大）</option>
+      </select>
+    </div>
+  </div>
+    <div class="ctrl">
+      <span class="lbl">貼圖範圍</span>
+      <select id="imgMode">
+        <option value="drawings">只貼工程圖</option>
+        <option value="all">全部頁面</option>
+        <option value="none">不貼圖</option>
+      </select>
+    </div>
+    <div class="ctrl">
+      <label for="imgScale">圖面比例</label>
+      <input type="range" id="imgScale" min="20" max="100" step="10" value="100">
+      <span class="pct" id="imgScaleVal">100%</span>
+    </div>
+    <button id="runBtn">開始判讀</button>
+    <button id="clearBtn" class="ghost">清除</button>
+  </div>
+
+  <div class="controls" id="aiRow">
+    <div class="ctrl">
+      <span class="lbl">API Key</span>
+      <input type="password" id="apiKey" placeholder="sk-ant-...（在 Claude 對話中開啟可留空）">
+    </div>
+    <span style="font-size:12px;color:var(--ink-2)">金鑰只留在這個分頁，不會存檔。</span>
+  </div>
+</div>
+
+
+<div class="panel" id="reportPanel" style="display:none">
+  <h2>判讀報告</h2>
+  <div class="kpis" id="kpis"></div>
+  <div class="tablescroll" style="margin-bottom:26px">
+    <div class="eyebrow" style="margin-bottom:8px">總表</div>
+    <table id="summaryTable"></table>
+  </div>
+  <div class="eyebrow" style="margin-bottom:8px">各份資料明細</div>
+  <div id="details" class="detroot"></div>
+  <div id="reportActions" class="actions" style="margin-top:18px;display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+    <button id="pdfBtn" class="ghost">匯出 PDF 報告</button>
+    <button id="printBtn" class="ghost">列印報告</button>
+    <span id="pdfMsg" class="meta" style="font-size:12px;color:var(--ink-2)"></span>
+  </div>
+</div>
+
+</div>
+
+<div id="viewer" aria-hidden="true">
+  <div id="vBar">
+    <span class="name" id="vName"></span>
+    <button id="vOut" title="縮小 (−)">−</button>
+    <span id="vZoom">100%</span>
+    <button id="vIn" title="放大 (+)">＋</button>
+    <button id="vFit">符合視窗</button>
+    <button id="vOne">1:1</button>
+    <button id="vDl">下載原圖</button>
+    <button id="vClose" title="關閉 (Esc)">關閉</button>
+  </div>
+  <div id="vStage"><img id="vImg" alt="工程圖"></div>
+</div>
+
+<script>
+pdfjsLib.GlobalWorkerOptions.workerSrc="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+const $=id=>document.getElementById(id);
+let files=[],results=[],threshold=.90;
+const MAX_IMG_PAGES=24;
+
+$("thr").addEventListener("input",e=>{threshold=+e.target.value/100;$("thrVal").textContent=e.target.value+"%";if(results.length)render();});
+$("imgScale").addEventListener("input",e=>{$("imgScaleVal").textContent=e.target.value+"%";document.documentElement.style.setProperty("--pgw",e.target.value+"%");if(results.length)render();});
+$("showSrc").addEventListener("change",()=>{if(results.length)render();});
+$("engine").addEventListener("change",e=>{$("aiRow").style.display=e.target.value==="ai"?"flex":"none";});
+$("imgMode").addEventListener("change",()=>{if(results.length)render();});
+$("drop").addEventListener("click",()=>$("fileInput").click());
+$("fileInput").addEventListener("change",e=>addFiles([...e.target.files]));
+["dragover","dragenter"].forEach(t=>$("drop").addEventListener(t,e=>{e.preventDefault();$("drop").classList.add("over");}));
+["dragleave","drop"].forEach(t=>$("drop").addEventListener(t,e=>{e.preventDefault();$("drop").classList.remove("over");}));
+$("drop").addEventListener("drop",e=>addFiles([...e.dataTransfer.files]));
+$("clearBtn").addEventListener("click",()=>{files=[];results=[];drawPicked();$("progWrap").style.display="none";$("reportPanel").style.display="none";});
+$("runBtn").addEventListener("click",run);
+$("printBtn").addEventListener("click",()=>window.print());
+$("pdfBtn").addEventListener("click",exportPDF);
+drawPicked();
+
+function addFiles(l){
+  const add=l.filter(f=>!files.some(g=>g.name===f.name&&g.size===f.size));
+  files=files.concat(add);drawPicked();}
+function removeFile(i){files.splice(i,1);drawPicked();
+  if(!files.length){$("progWrap").style.display="none";$("reportPanel").style.display="none";}}
+const fmtSize=b=>b>1048576?(b/1048576).toFixed(1)+" MB":(b/1024).toFixed(0)+" KB";
+const fmtTime=t=>{const d=new Date(t),p=n=>String(n).padStart(2,"0");
+  return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;};
+/* 已選檔案：檔名、副檔名、大小、修改時間，可單筆移除 */
+function drawPicked(){
+  $("pickHead").textContent=files.length?`已選檔案（${files.length}）`:"已選檔案";
+  $("fileList").innerHTML=files.length?files.map((f,i)=>{
+    const ext=(f.name.split(".").pop()||"").toUpperCase();
+    return `<div title="${esc(f.name)}"><span class="fname">${esc(f.name)}</span>
+      <span class="fmeta"><span class="st-wait">${esc(ext)} · ${fmtSize(f.size)}${f.lastModified?" · "+fmtTime(f.lastModified):""}</span>
+      <button class="fdel" data-i="${i}" title="移除">✕</button></span></div>`;}).join("")
+    :`<div class="empty">尚未選擇檔案</div>`;
+  $("fileList").querySelectorAll(".fdel").forEach(b=>
+    b.addEventListener("click",()=>removeFile(+b.dataset.i)));
+}
+function drawFileList(rows){$("fileList").innerHTML=rows.map(r=>
+  `<div><span>${esc(r.name)}</span><span class="st-${r.status}">${esc(r.note||"")}</span></div>`).join("");}
+const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+function setProg(p,s){$("barFill").style.width=(p*100).toFixed(1)+"%";$("progPct").textContent=Math.round(p*100)+"%";$("progStage").textContent=s;}
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+
+/* ================== 主流程 ================== */
+async function run(){
+  const jobs=[...files];
+  if(!jobs.length){alert("請先加入檔案。");return;}
+  const engine=$("engine").value;
+  $("runBtn").disabled=true;results=[];
+  $("progWrap").style.display="block";
+  const state=jobs.map(j=>({name:j.name,status:"wait",note:"等待中"}));
+  drawFileList(state);setProg(0,"開始");
+
+  for(let i=0;i<jobs.length;i++){
+    const job=jobs[i],base=i/jobs.length,unit=1/jobs.length;
+    state[i].status="run";state[i].note="讀取中";drawFileList(state);await sleep(10);
+    try{
+      const onP=(p,s)=>setProg(base+unit*p,`${job.name} · ${s}`);
+      const parsed=engine==="local"?await runLocal(job,onP):await runAI(job,onP);
+      const judged=judgeFile(parsed);
+      judged.name=job.name;judged.warnNote=parsed.warnNote||"";
+      judged.pages=parsed.pages||[];judged.skipped=parsed.skipped||0;
+      results.push(judged);
+      state[i].status=judged.items.length?"done":"err";
+      state[i].note=judged.items.length
+        ?`${judged.items.length} 項 · ${judged.stat.ng?"NG "+judged.stat.ng:(judged.stat.warn?"邊界 "+judged.stat.warn:"全數合格")}`
+        :"沒有讀到尺寸資料";
+    }catch(err){
+      state[i].status="err";state[i].note="失敗："+(err.message||err);
+      results.push({name:job.name,part:"",desc:"",items:[],pages:[],error:String(err.message||err),
+        stat:{items:0,points:0,ok:0,warn:0,ng:0,na:0,susp:0,maxUse:0},verdict:"na"});
+    }
+    drawFileList(state);setProg((i+1)/jobs.length,`已完成 ${i+1}/${jobs.length}`);await sleep(10);
+  }
+  setProg(1,"解析完成");$("runBtn").disabled=false;render();
+  $("reportPanel").scrollIntoView({behavior:"smooth",block:"start"});
+}
+
+/* ================== PDF → 儲存格 ================== */
+async function pageRows(page){
+  const tc=await page.getTextContent();
+  const raw=tc.items.filter(i=>i.str&&i.str.trim())
+    .map(i=>({x:i.transform[4],y:i.transform[5],s:i.str.trim()}))
+    .sort((a,b)=>b.y-a.y);
+  const rows=[];let cur=null;
+  for(const it of raw){
+    if(!cur||Math.abs(cur.y-it.y)>3.2){cur={y:it.y,cells:[]};rows.push(cur);}
+    cur.cells.push(it);
+  }
+  return rows.map(r=>{r.cells.sort((a,b)=>a.x-b.x);
+    return {cells:r.cells,text:r.cells.map(c=>c.s).join(" ").replace(/\s+/g," ").trim()};});
+}
+
+/* ================== 本機解析 ================== */
+async function runLocal(job,onProg){
+  let rows=[],imageOnly=0,totalPages=0,pages=[];
+  const imgMode=$("imgMode").value;
+  if(job.__text){
+    rows=job.__text.split(/\r?\n/).filter(l=>l.trim()).map(l=>({cells:null,text:l.trim()}));
+  }else if(/\.pdf$/i.test(job.name)){
+    const pdf=await pdfjsLib.getDocument({data:await job.arrayBuffer()}).promise;
+    totalPages=pdf.numPages;
+    for(let p=1;p<=pdf.numPages;p++){
+      onProg(.1+.6*(p-1)/pdf.numPages,`讀第 ${p}/${pdf.numPages} 頁`);
+      const page=await pdf.getPage(p);
+      const pr=await pageRows(page);
+      if(pr.map(r=>r.text).join("").replace(/\s/g,"").length<40) imageOnly++;
+      rows=rows.concat(pr);
+      if(imgMode!=="none"&&pages.length<MAX_IMG_PAGES){
+        const dw=await isDrawingPage(page,pr);
+        if(imgMode==="all"||dw) pages.push(await renderPage(page,p,dw));
+      }
+      await sleep(0);
+    }
+  }else{
+    rows=(await job.text()).split(/\r?\n/).filter(l=>l.trim()).map(l=>({cells:null,text:l.trim()}));
+  }
+  onProg(.9,"判讀數值");
+  const parsed=parseRows(rows);
+  parsed.pages=pages;
+  if(!parsed.items.length&&imageOnly)
+    throw new Error(`這份 PDF 有 ${imageOnly}/${totalPages} 頁是掃描影像、沒有文字層，請改用 AI 解析`);
+  const notes=[];
+  if(imageOnly) notes.push(`有 ${imageOnly} 頁是掃描影像，本機讀不到文字，那些頁的數值不在報告內`);
+  if(parsed.dropped) notes.push(`已濾掉 ${parsed.dropped} 列沒有項次編號的資料（多為簽核、日期、備註列）`);
+  if(notes.length) parsed.warnNote=notes.join("；");
+  if(!parsed.part_number) parsed.part_number=matchPart(job.name)||"";   // 退而求其次用檔名
+  return parsed;
+}
+
+async function renderPage(page,no,drawing){
+  const base=page.getViewport({scale:1});
+  const targetW=drawing?(+$("imgRes").value||4200):1700;
+  let scale=Math.min(8,Math.max(1.5,targetW/base.width));
+  const maxPx=drawing?36e6:16e6;                      // 避免超大 canvas 失敗
+  if(base.width*base.height*scale*scale>maxPx) scale=Math.sqrt(maxPx/(base.width*base.height));
+  const vp=page.getViewport({scale});
+  const cv=document.createElement("canvas");
+  cv.width=Math.round(vp.width);cv.height=Math.round(vp.height);
+  const ctx=cv.getContext("2d");
+  ctx.fillStyle="#fff";ctx.fillRect(0,0,cv.width,cv.height);   // 去除透明底，列印才不會發灰
+  await page.render({canvasContext:ctx,viewport:vp,intent:"print"}).promise;
+  let src;
+  try{ src=drawing?cv.toDataURL("image/png"):cv.toDataURL("image/jpeg",.86); }
+  catch(_){ src=cv.toDataURL("image/jpeg",.86); }
+  return {no,src,w:cv.width,h:cv.height,drawing:!!drawing};
+}
+async function renderForAI(page,no){
+  const base=page.getViewport({scale:1});
+  const scale=Math.min(3,Math.max(1.6,1700/base.width));
+  const vp=page.getViewport({scale});
+  const cv=document.createElement("canvas");cv.width=vp.width;cv.height=vp.height;
+  const ctx=cv.getContext("2d");ctx.fillStyle="#fff";ctx.fillRect(0,0,cv.width,cv.height);
+  await page.render({canvasContext:ctx,viewport:vp}).promise;
+  return cv.toDataURL("image/jpeg",.85).split(",")[1];
+}
+
+/* 判斷這一頁是不是工程圖：標題欄用語、旋轉標註文字、向量線段量、橫幅版面 */
+const DWG_KW=/(DWG\s*NO|PART\s*NAME|THIRD\s*ANGLE|PROJECTION|TOLERANCES?|SCALE|FINISH|DRAWN\s*BY|CHECKED\s*BY|APPROVED\s*BY|UNIT\s*[:：]|SHEET|REVISION|圖\s*號|比\s*例|材\s*質|表面處理|第三角|未標[註注]|尺寸公差)/i;
+const TBL_KW=/(Sample|Test\s*Report|SPEC|STD|判\s*定|檢驗報告|尺寸實測|進料|承\s*認\s*書|MSDS|Safety\s*Data|包\s*裝|成型條件|OK\/NG)/i;
+async function isDrawingPage(page,rows){
+  const text=rows.map(r=>r.text).join(" ");
+  const items=rows.reduce((n,r)=>n+r.cells.length,0);
+  let score=0;
+  const vp=page.getViewport({scale:1});
+  if(vp.width>vp.height) score+=2;
+  const dwgHits=(text.match(new RegExp(DWG_KW,"gi"))||[]).length;
+  const tblHits=(text.match(new RegExp(TBL_KW,"gi"))||[]).length;
+  if(dwgHits>=2) score+=3; else if(dwgHits===1) score+=1;
+  if(tblHits>=2) score-=4;
+  try{
+    const tc=await page.getTextContent();
+    const rot=tc.items.filter(i=>Math.abs(i.transform[1])>0.01||Math.abs(i.transform[2])>0.01).length;
+    if(tc.items.length&&rot/tc.items.length>0.08) score+=2;
+  }catch(_){}
+  try{
+    const ops=await page.getOperatorList();
+    let paths=0;
+    for(const fn of ops.fnArray) if(fn===pdfjsLib.OPS.constructPath) paths++;
+    if(paths>=500) score+=3; else if(paths>=180) score+=1;
+    if(paths>=180&&items<260) score+=1;
+  }catch(_){}
+  return score>=4;
+}
+
+/* ---------- 逐列判讀（嚴格驗證，寧可漏抓也不亂猜） ---------- */
+const NUMRE=/^[±+\-]?\d+(?:\.\d+)?$/;
+function tokenize(row){
+  // 以儲存格為單位取數字；一個儲存格內若含多個數字則拆開
+  const src=row.cells?row.cells.map(c=>c.s):row.text.split(/\s+/);
+  const toks=[];const words=[];
+  for(const cell of src){
+    const t=cell.replace(/[，、]/g,"").replace(/[士]/g,"±").trim();
+    if(/^\d{4}[.\/\-]\d{1,2}[.\/\-]\d{1,2}$/.test(t)) continue;        // 日期
+    if(/%$/.test(t)) continue;                                          // 百分比欄
+    if(NUMRE.test(t)){toks.push({v:parseFloat(t.replace("±","")),pm:t.startsWith("±")});continue;}
+    const m=t.match(/[±+\-]?\d+(?:\.\d+)?/g);
+    if(m&&m.join("").length>=t.replace(/[\s()（）]/g,"").length*0.6){
+      m.forEach(x=>toks.push({v:parseFloat(x.replace("±","")),pm:x.startsWith("±")}));
+    }else if(t) words.push(t);
+  }
+  return {toks,name:words.filter(w=>!/^(OK|NG|N\/?A|PASS|mm|um|μm)$/i.test(w)).join(" ").slice(0,22)};
+}
+
+function buildCandidates(toks,expectNo){
+  const out=[];
+  for(const skip of [1,0]){
+    if(toks.length<skip+3) continue;
+    if(skip===1&&!(Number.isInteger(toks[0].v)&&toks[0].v>0&&toks[0].v<1000&&!toks[0].pm)) continue;
+    // 編號連續性錨定：這一列的第一個數字剛好等於預期項次 → 幾乎可確定 skip=1
+    const seq=(skip===1&&expectNo!==null&&toks[0].v===expectNo);
+    const nom=toks[skip].v;
+    if(toks[skip+1]?.pm){
+      const t=Math.abs(toks[skip+1].v);
+      out.push(pack(nom,t,t,toks.slice(skip+2),skip,2,seq));
+    }else if(toks.length>=skip+4){
+      out.push(pack(nom,Math.abs(toks[skip+1].v),Math.abs(toks[skip+2].v),toks.slice(skip+3),skip,1,seq));
+    }
+  }
+  return out.filter(Boolean);
+}
+function pack(nom,tp,tm,rest,skip,prio,seq){
+  if(!(tp>0)&&!(tm>0)) return null;
+  if(tp<=0) tp=tm; if(tm<=0) tm=tp;
+  const tol=Math.max(tp,tm);
+  if(tol>3&&tol>=Math.abs(nom)*0.25) return null;      // 公差不可能這麼大
+  if(Math.abs(nom)>1e-6&&tol>=Math.abs(nom)) return null;
+  // 公差佔標稱值一半以上不合理（欄位左移一格時會出現 nom=4 / tol=2 這種組合）
+  if(Math.abs(nom)>1e-6&&tol>=Math.abs(nom)*0.5&&tol>0.5) return null;
+  const win=Math.max(tp,tm)*3;
+  const samples=[];
+  for(const t of rest){
+    if(t.pm) break;
+    if(t.v>=nom-tm-win&&t.v<=nom+tp+win&&samples.length<8) samples.push(t.v);
+    else break;
+  }
+  if(samples.length<2) return null;                    // 至少要兩個量測值才採信
+  const leftover=Math.max(0,rest.length-samples.length); // 沒吃完的 token → 切分很可能錯了
+  const spread=Math.max(...samples)-Math.min(...samples);
+  if(spread>(tp+tm)*3) return null;                    // 樣本散佈過大 → 抓錯欄
+  return {nom,tp,tm,lsl:nom-tm,usl:nom+tp,samples,skip,prio,seq:!!seq,leftover,
+          score:samples.length*10+prio*2+(skip?1:0)+(seq?60:0)-leftover*6};
+}
+// modeLen：全表最常見的量測點數，用來把切分歪掉的列拉回同一欄位結構
+function pickCand(cands,modeLen){
+  let best=null,bs=-1e9;
+  for(const c of cands){
+    const s=c.score+(modeLen&&c.samples.length===modeLen?25:0);
+    if(s>bs){bs=s;best=c;}
+  }
+  return best;
+}
+
+/* 簽核、日期、文件控管等非量測列，整列排除 */
+const SKIPRE=/(審\s*核|审\s*核|核\s*准|批\s*准|確\s*認|确\s*认|製\s*作|制\s*作|制\s*定|擬\s*定|拟\s*定|發\s*行|发\s*行|簽\s*名|签\s*名|簽\s*核|签\s*核|承\s*認|承\s*认|日\s*期|版\s*本|版\s*次|文件編號|文件编号|表單編號|表单编号|頁次|页次|Approved|Checked|Designer|Drawer|Inspector|Revision|Issue\s*Date|Check\s*Date|Page\s*\d)/i;
+/* 去空白後含完整日期 → 是日期列，不是量測列（PDF 常把 2025-07-11 拆成 20 2 5 - 0 7 - 11）
+   前後加邊界，避免 194.98194.81 這種連續量測值被誤判成日期 */
+const DATERE=/(?:^|[^\d.])(?:19|20)\d{2}[-\/.年]\d{1,2}[-\/.月]\d{1,2}(?![\d.])/;
+
+/* 料號 = 圖號(10 碼數字) + PAC(4 碼英數，至少含一個英文字母)
+   例：1990042167T000、1960068732T0N1、1960121783N000
+   PAC 不限定「字母＋三位數字」，T0N1 這類混排也要吃得下。 */
+const PARTRE=/\b(\d{10})([0-9A-Z]{4})\b/g;
+function matchPart(line){
+  if(!line) return "";
+  let m;PARTRE.lastIndex=0;
+  while((m=PARTRE.exec(line))){
+    const pac=m[2];
+    if(!/[A-Z]/.test(pac)) continue;      // 純數字多半是日期或流水號，不是 PAC
+    return m[1]+pac;
+  }
+  return "";
+}
+function parseRows(rows){
+  let part="",desc="",expectNo=1;
+  const raw=[];
+  for(const row of rows){
+    const line=row.text;
+    if(!line) continue;
+    if(!part){const m=matchPart(line);if(m)part=m;}
+    if(!desc){const m=line.match(/(?:品\s*名描述|品\s*名|Part Name|DESCRIPTION)[:：\s]+([A-Za-z0-9][^\d]{2,38})/i);if(m)desc=m[1].trim();}
+    if(SKIPRE.test(line)) continue;
+    if(DATERE.test(line.replace(/\s+/g,""))||DATERE.test(line)) continue;
+    const {toks,name}=tokenize(row);
+    if(toks.length<4) continue;
+    const cands=buildCandidates(toks,expectNo);
+    if(!cands.length) continue;
+    const best=pickCand(cands,0);
+    raw.push({cands,best,toks,name,text:line});
+    // 更新預期項次：只信任 skip=1 且項次遞增的列
+    if(best.skip===1){
+      const n=toks[0].v;
+      if(n===expectNo) expectNo=n+1;
+      else if(Number.isInteger(n)&&n>0&&n<1000) expectNo=n+1;
+    }
+  }
+  // 第一輪先用「項次連續」的列決定欄位結構（量測點數），這些列最可信
+  const anchored=raw.filter(r=>r.best.seq);
+  const src=anchored.length>=3?anchored:raw;
+  const freq={};src.forEach(r=>freq[r.best.samples.length]=(freq[r.best.samples.length]||0)+1);
+  let modeLen=0,modeCnt=0;
+  for(const k in freq) if(freq[k]>modeCnt||(freq[k]===modeCnt&&+k<modeLen)){modeLen=+k;modeCnt=freq[k];}
+  // 第二輪：用 modeLen 重新挑選候選切分，把落單的列拉回同一結構
+  // 若整份表格明確是「有項次編號」的格式，就不接受沒有項次的列（簽核列、備註列常誤判成尺寸）
+  const strictNo=anchored.length>=3&&anchored.length>=raw.length*0.6;
+  const items=[];let dropped=0;
+  for(const r of raw){
+    const b=pickCand(r.cands,modeLen)||r.best;
+    if(strictNo&&b.skip!==1){dropped++;continue;}
+    const s=modeLen&&b.samples.length>modeLen?b.samples.slice(0,modeLen):b.samples;
+    items.push({no:b.skip===1?String(r.toks[0].v):"",name:r.name,
+            nominal:b.nom,tol_plus:b.tp,tol_minus:b.tm,
+            min:null,max:null,samples:s,raw_samples:[],src:r.text});
+  }
+  return {part_number:part,description:desc,items,dropped};
+}
+
+/* ================== AI 解析（選用） ================== */
+const PROMPT=`你是機構件 FAI（首件/尺寸量測）報告的資料擷取器。找出所有尺寸量測項目。
+可能寫法：SPEC+STD(±)、NOMINAL+TOL(+)+TOL(-)（含不對稱如 240 / 0.4 / -0.1）、min/max 上下限、圖面尺寸+公差。
+量測值欄位可能叫 Sample 1~5、Test-1~3、1/2/3、實際值，全部收進 samples；不要把偏差值、平均值、百分比當成量測值。
+只輸出 JSON，不要 markdown 圍籬或說明：
+{"part_number":"","description":"","items":[{"no":"","name":"","nominal":數字或null,"tol_plus":正數或null,"tol_minus":正數或null,"min":數字或null,"max":數字或null,"samples":[數字...],"raw_samples":["OK"]}]}
+tol_plus / tol_minus 一律填正數幅度；±0.25 兩者都填 0.25。沒有量測值的整列不要輸出。
+資料如下：`;
+
+async function runAI(job,onProg){
+  let chunks=[],pages=[];
+  const imgMode=$("imgMode").value;
+  if(job.__text) chunks=[{type:"text",text:job.__text}];
+  else if(/\.pdf$/i.test(job.name)){
+    const pdf=await pdfjsLib.getDocument({data:await job.arrayBuffer()}).promise;
+    const textPages=[];
+    for(let p=1;p<=pdf.numPages;p++){
+      onProg(.05+.4*(p-1)/pdf.numPages,`讀第 ${p}/${pdf.numPages} 頁`);
+      const page=await pdf.getPage(p);
+      const pr=await pageRows(page),txt=pr.map(r=>r.text).join("\n");
+      const scanned=txt.replace(/\s/g,"").length<40;
+      const dw=imgMode==="none"?false:await isDrawingPage(page,pr);
+      const wantGallery=(imgMode==="all"||(imgMode==="drawings"&&dw))&&pages.length<MAX_IMG_PAGES;
+      if(wantGallery) pages.push(await renderPage(page,p,dw));
+      if(!scanned) textPages.push(`--- P${p} ---\n`+txt);
+      else chunks.push({type:"image",data:await renderForAI(page,p),page:p});
+    }
+    let buf="";
+    for(const t of textPages){
+      if((buf+t).length>9000&&buf){chunks.unshift({type:"text",text:buf});buf="";}
+      buf+=t+"\n";
+    }
+    if(buf.trim()) chunks.unshift({type:"text",text:buf});
+  }else chunks=[{type:"text",text:await job.text()}];
+  if(!chunks.length) throw new Error("這份檔案沒有可解析的內容");
+  const out={part_number:"",description:"",items:[],pages};
+  for(let c=0;c<chunks.length;c++){
+    onProg(.45+.5*c/chunks.length,`AI 解析 ${c+1}/${chunks.length} 段`);
+    const r=await callAPI(chunks[c]);
+    out.part_number||=r.part_number||"";out.description||=r.description||"";
+    out.items=out.items.concat((r.items||[]).map(i=>({...i,src:"AI 解析"})));
+  }
+  return out;
+}
+async function callAPI(chunk){
+  const content=chunk.type==="image"
+    ?[{type:"image",source:{type:"base64",media_type:"image/jpeg",data:chunk.data}},
+      {type:"text",text:PROMPT+`（上圖為第 ${chunk.page} 頁掃描件，請辨識表格）`}]
+    :[{type:"text",text:PROMPT+"\n"+chunk.text}];
+  const key=$("apiKey").value.trim();
+  const headers={"Content-Type":"application/json"};
+  if(key){headers["x-api-key"]=key;headers["anthropic-version"]="2023-06-01";
+          headers["anthropic-dangerous-direct-browser-access"]="true";}
+  let res;
+  try{
+    res=await fetch("https://api.anthropic.com/v1/messages",{method:"POST",headers,
+      body:JSON.stringify({model:"claude-sonnet-4-6",max_tokens:8000,messages:[{role:"user",content}]})});
+  }catch(e){throw new Error("連不到解析服務。本機開啟時需要填 API Key，或改用本機解析");}
+  if(!res.ok) throw new Error("解析服務回應 "+res.status+(res.status===401?"（API Key 不正確）":""));
+  const d=await res.json();
+  const txt=(d.content||[]).map(b=>b.type==="text"?b.text:"").join("").trim();
+  const s=txt.indexOf("{"),e=txt.lastIndexOf("}");
+  if(s<0||e<0) return {items:[]};
+  try{return JSON.parse(txt.slice(s,e+1));}catch(_){return {items:[]};}
+}
+
+/* ================== 判定 ================== */
+const numOrNull=v=>{const x=typeof v==="string"?parseFloat(v.replace(/[^\d.\-+]/g,"")):v;
+  return (typeof x==="number"&&isFinite(x))?x:null;};
+function normalize(it){
+  const n=numOrNull(it.nominal),tp=numOrNull(it.tol_plus),tm=numOrNull(it.tol_minus);
+  const mn=numOrNull(it.min),mx=numOrNull(it.max);
+  if(n!==null&&(tp!==null||tm!==null)) return {nom:n,usl:n+Math.abs(tp??tm),lsl:n-Math.abs(tm??tp)};
+  if(mn!==null&&mx!==null&&mx>mn) return {nom:(mn+mx)/2,lsl:mn,usl:mx};
+  return {nom:n,lsl:null,usl:null};
+}
+// 公差使用率超過這個倍數 → 不當成 NG，而是標記為疑似解析錯誤
+const SUSP_USE=5;
+function judgeItem(it){
+  const {lsl,usl,nom}=normalize(it);
+  const samples=(it.samples||[]).map(numOrNull).filter(v=>v!==null);
+  const pts=samples.map(v=>{
+    if(lsl===null) return {v,dev:null,use:null,status:"na"};
+    const dev=v-nom,half=dev>=0?(usl-nom):(nom-lsl);
+    const use=half>0?Math.abs(dev)/half:(dev===0?0:Infinity);
+    return {v,dev,use,status:(use>=SUSP_USE)?"susp":(v>usl+1e-9||v<lsl-1e-9)?"ng":(use>=threshold?"warn":"ok")};
+  });
+  let st="ok";
+  if(pts.some(p=>p.status==="susp")) st="susp";
+  else if(pts.some(p=>p.status==="ng")) st="ng";
+  else if(pts.some(p=>p.status==="warn")) st="warn";
+  else if(!pts.length||pts.every(p=>p.status==="na")) st="na";
+  return {no:it.no||"",name:it.name||"",src:it.src||"",lsl,usl,nom,pts,
+    raw:(it.raw_samples||[]).map(String),status:st,
+    maxUse:pts.reduce((m,p)=>p.use!==null&&isFinite(p.use)?Math.max(m,p.use):m,0)};
+}
+function judgeFile(p){return finalize({part:p.part_number||"",desc:p.description||"",
+  items:(p.items||[]).map(judgeItem).filter(i=>i.pts.length||i.raw.length)});}
+function finalize(r){
+  const stat={items:r.items.length,points:0,ok:0,warn:0,ng:0,na:0,susp:0,maxUse:0};
+  r.items.forEach(i=>i.pts.forEach(p=>{stat.points++;stat[p.status]++;
+    if(p.status!=="susp"&&p.use!==null&&isFinite(p.use))stat.maxUse=Math.max(stat.maxUse,p.use);}));
+  return {...r,stat,verdict:stat.ng?"ng":(stat.warn?"warn":(stat.susp?"susp":(stat.points?"ok":"na")))};
+}
+function rejudge(r){
+  if(r.error) return r;
+  const items=r.items.map(it=>{
+    const pts=it.pts.map(p=>it.lsl===null?{...p,status:"na"}
+      :{...p,status:(p.use>=SUSP_USE)?"susp":(p.v>it.usl+1e-9||p.v<it.lsl-1e-9)?"ng":(p.use>=threshold?"warn":"ok")});
+    let st="ok";
+    if(pts.some(p=>p.status==="susp")) st="susp";
+    else if(pts.some(p=>p.status==="ng")) st="ng";
+    else if(pts.some(p=>p.status==="warn")) st="warn";
+    else if(!pts.length||pts.every(p=>p.status==="na")) st="na";
+    return {...it,pts,status:st};
+  });
+  return finalize({...r,items});
+}
+
+/* ================== 報告 ================== */
+function render(){
+  try{ renderReport(); }
+  catch(e){                      // 產生報告失敗時要看得到原因，不能安靜地什麼都不顯示
+    console.error(e);
+    $("reportPanel").style.display="block";
+    $("details").innerHTML=`<p class="err">產生報告時發生錯誤：${esc(e&&e.message||e)}<br>請按 F12 開啟主控台查看詳細訊息。</p>`;
+  }
+}
+function renderReport(){
+  VIEW.length=0;
+  results=results.map(rejudge);
+  const showSrc=$("showSrc").checked;
+  const all={items:0,points:0,ok:0,warn:0,ng:0,susp:0,maxUse:0};
+  results.forEach(r=>{all.items+=r.stat.items;all.points+=r.stat.points;all.ok+=r.stat.ok;
+    all.warn+=r.stat.warn;all.ng+=r.stat.ng;all.susp+=(r.stat.susp||0);
+    all.maxUse=Math.max(all.maxUse,r.stat.maxUse);});
+  $("kpis").innerHTML=[["檔案",results.length,""],["量測項目",all.items,""],["量測點",all.points,""],
+    ["合格",all.ok,""],["邊界警示",all.warn,all.warn?"var(--warn)":""],
+    ["超出公差",all.ng,all.ng?"var(--ng)":""],["疑似解析錯誤",all.susp,all.susp?"#5B4A9E":""],
+    ["最大公差使用率",(all.maxUse*100).toFixed(0)+"%",""]]
+    .map(([k,v,c])=>`<div class="kpi"><b${c?` style="color:${c}"`:""}>${v}</b><span>${k}</span></div>`).join("");
+
+  $("summaryTable").innerHTML=`<thead><tr><th class="l">資料來源</th><th>料號</th><th>項目</th><th>量測點</th>
+    <th>合格</th><th>邊界</th><th>NG</th><th>疑似誤讀</th><th>最大使用率</th><th>判定</th></tr></thead><tbody>`+
+    results.map(r=>(r.error||!r.items.length)
+      ?`<tr><td class="l">${esc(r.name)}</td><td colspan="8" class="err">${esc(r.error||"沒有讀到尺寸資料")}</td><td><span class="tag t-na">無法解析</span></td></tr>`
+      :`<tr><td class="l">${esc(r.name)}</td><td class="num">${esc(r.part)||"—"}</td>
+        <td class="num">${r.stat.items}</td><td class="num">${r.stat.points}</td>
+        <td class="num">${r.stat.ok}</td><td class="num" style="color:var(--warn)">${r.stat.warn||"—"}</td>
+        <td class="num" style="color:var(--ng)">${r.stat.ng||"—"}</td>
+        <td class="num" style="color:#5B4A9E">${r.stat.susp||"—"}</td>
+        <td class="num">${(r.stat.maxUse*100).toFixed(0)}%</td><td class="mid">${tag(r.verdict)}</td></tr>`).join("")+`</tbody>`;
+
+  RPT_PAGES=[];
+  $("details").innerHTML=results.map((r,ri)=>{
+    if(r.error&&!r.pages?.length) return "";
+    const head=`<summary><span>${esc(r.name)}${r.part?` · ${esc(r.part)}`:""}</span>
+      <span class="meta">${r.stat.items} 項 / ${r.stat.points} 點 · 邊界 ${r.stat.warn} · NG ${r.stat.ng}${r.stat.susp?` · 疑似誤讀 ${r.stat.susp}`:""} ${tag(r.verdict)}</span></summary>`;
+    const table=r.items.length?`<div class="tablescroll"><table>
+      <thead><tr><th>#</th><th class="l">檢驗項目</th><th>規格</th><th>下限</th><th>上限</th>
+      <th>量測值</th><th>公差帶位置</th><th>最大使用率</th><th>判定</th></tr></thead><tbody>`+
+      r.items.map(it=>`<tr>
+        <td class="num">${esc(it.no)}</td><td class="l">${esc(it.name)||"—"}</td>
+        <td class="num">${it.nom!==null?fx(it.nom):"—"}</td>
+        <td class="num">${it.lsl!==null?fx(it.lsl):"—"}</td>
+        <td class="num">${it.usl!==null?fx(it.usl):"—"}</td>
+        <td class="num">${it.pts.map(p=>`<span class="v-${p.status}">${fx(p.v)}</span>`).join("　")||"—"}</td>
+        <td class="mid">${band(it)}</td>
+        <td class="num">${it.pts.length&&it.lsl!==null?(it.maxUse*100).toFixed(0)+"%":"—"}</td>
+        <td class="mid">${tag(it.status)}</td></tr>`+
+        (showSrc&&it.src?`<tr class="src"><td></td><td colspan="8">原文：${esc(it.src)}</td></tr>`:"")).join("")+
+      `</tbody></table></div>`:`<p class="err">沒有讀到尺寸資料</p>`;
+    const mode=$("imgMode").value;
+    const shown=mode==="none"?[]:(mode==="drawings"?(r.pages||[]).filter(p=>p.drawing):(r.pages||[]));
+    shown.forEach(p=>RPT_PAGES.push({p,name:r.name,ri}));
+    const imgs=shown.length?`<div class="eyebrow" style="margin:18px 0 4px">工程圖</div>
+      <div class="pages">`+shown.map(p=>{
+        const vi=VIEW.push({src:p.src,label:`${r.name} · P${p.no} · ${p.w}×${p.h}`,file:`${r.name}_P${p.no}`})-1;
+        return `<figure class="pg" style="width:var(--pgw,100%)">
+        <a onclick="openViewer(${vi})" title="點圖放大、滾輪縮放、拖曳平移"><img src="${p.src}" alt="第 ${p.no} 頁" loading="lazy"></a>
+        <figcaption><span>P${p.no}${p.drawing?" · 工程圖":""}</span><span>${p.w}×${p.h} · 點圖放大</span></figcaption></figure>`;
+      }).join("")+`</div>`
+      :(mode==="drawings"&&r.pages?.length?`<p class="note" style="margin-top:16px">這份資料裡沒有偵測到工程圖頁。要看全部頁面，把「貼圖範圍」改成全部頁面後重新判讀。</p>`:"");
+    return `<details data-ri="${ri}" ${results.length<=2?"open":""}>${head}<div class="detwrap">
+      ${r.warnNote?`<div class="note">${esc(r.warnNote)}</div>`:""}${table}${imgs}</div></details>`;
+  }).join("");
+  $("reportPanel").style.display="block";
+}
+const fx=v=>Number(v).toFixed(3).replace(/(\.\d*?)0+$/,"$1").replace(/\.$/,"");
+
+let RPT_PAGES=[];
+function tag(s){return {ok:'<span class="tag t-ok">合格</span>',warn:'<span class="tag t-warn">接近邊界</span>',
+  ng:'<span class="tag t-ng">超出公差</span>',na:'<span class="tag t-na">無公差</span>',
+  susp:'<span class="tag t-susp">疑似解析錯誤</span>'}[s]||"";}
+function band(it){
+  if(it.lsl===null||!it.pts.length) return "—";
+  const span=(it.usl-it.lsl)||1,pad=.18;
+  const dots=it.pts.map(p=>{
+    let x=(p.v-it.lsl)/span;x=Math.max(-pad,Math.min(1+pad,x));
+    const cls=p.status==="susp"?"s":p.status==="ng"?"n":p.status==="warn"?"w":"";
+    return `<span class="dot ${cls}" style="left:${(x*100).toFixed(1)}%" title="${fx(p.v)}"></span>`;
+  }).join("");
+  const w=((1-threshold)*50).toFixed(1);
+  return `<div class="tb"><span class="warnzone" style="left:0;width:${w}%"></span>
+    <span class="warnzone" style="right:0;width:${w}%"></span><span class="nom"></span>${dots}</div>
+    <div class="tbcap"><span>${fx(it.lsl)}</span><span>${fx(it.usl)}</span></div>`;
+}
+/* ================== PDF 報告匯出 ==================
+   產生真正的 PDF 檔，寫進「程式所在資料夾\report\」。
+   瀏覽器不能自己知道磁碟路徑，所以第一次會請你指定程式所在資料夾，
+   之後記在 IndexedDB，不會再問。file:// 直接開啟時瀏覽器禁用此 API，會自動改為下載。 */
+const REPORT_DIR="report";
+const LIB_H2C="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js";
+const LIB_JSPDF="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js";
+function loadScript(src){return new Promise((res,rej)=>{
+  const s=document.createElement("script");s.src=src;s.onload=()=>res();
+  s.onerror=()=>rej(new Error("函式庫載入失敗（需要網路）："+src));document.head.appendChild(s);});}
+async function ensurePdfLibs(){
+  if(!window.html2canvas) await loadScript(LIB_H2C);
+  if(!window.jspdf) await loadScript(LIB_JSPDF);
+}
+function pdfMsg(t,warn){const e=$("pdfMsg");if(!e)return;e.textContent=t||"";e.style.color=warn?"var(--warn)":"var(--ink-2)";}
+
+/* ---- 記住使用者選的資料夾 ---- */
+function idbReq(mode,fn){return new Promise((res,rej)=>{
+  const q=indexedDB.open("fai_report",1);
+  q.onupgradeneeded=()=>q.result.createObjectStore("kv");
+  q.onerror=()=>rej(q.error);
+  q.onsuccess=()=>{const db=q.result,tx=db.transaction("kv",mode),st=tx.objectStore("kv");
+    const r=fn(st);tx.oncomplete=()=>res(r?r.result:undefined);tx.onerror=()=>rej(tx.error);};});}
+const dirLoad=()=>idbReq("readonly",s=>s.get("root")).catch(()=>null);
+const dirSave=h=>idbReq("readwrite",s=>s.put(h,"root")).catch(()=>null);
+
+async function getReportDir(){
+  if(!window.showDirectoryPicker) return null;                 // file:// 或不支援的瀏覽器
+  const last=await dirLoad();                                  // 只用來決定對話框開在哪
+  const opt={id:"faiRoot",mode:"readwrite"};
+  if(last) opt.startIn=last;
+  const root=await window.showDirectoryPicker(opt);            // 取消會丟 AbortError
+  await dirSave(root);
+  return {root,dir:await root.getDirectoryHandle(REPORT_DIR,{create:true})};
+}
+/* 同資料夾內遞增序號，三碼 */
+async function nextSeq(dir){
+  let max=0;
+  try{for await(const name of dir.keys()){
+    const m=name.match(/^FAI_report_(\d{3})_/i);if(m)max=Math.max(max,+m[1]);}}catch(_){}
+  return String(max+1).padStart(3,"0");
+}
+
+/* ---- 版面：把報告畫成點陣後切成 A4 頁 ---- */
+function safeCut(cv,y,h){            // 盡量切在整列空白處，避免把表格列切成兩半
+  const look=Math.min(240,Math.max(0,h-120));
+  if(look<8) return h;
+  const ctx=cv.getContext("2d");
+  const band=ctx.getImageData(0,y+h-look,cv.width,look).data;
+  for(let k=1;k<look;k++){
+    const row=look-k,off=row*cv.width*4;let blank=true;
+    for(let i=0;i<cv.width*4;i+=16){
+      if(band[off+i]<245||band[off+i+1]<245||band[off+i+2]<245){blank=false;break;}
+    }
+    if(blank) return h-k;
+  }
+  return h;
+}
+
+function loadImg(src){return new Promise((res,rej)=>{const i=new Image();
+  i.onload=()=>res(i);i.onerror=()=>rej(new Error("圖片載入失敗"));i.src=src;});}
+/* 把一段 DOM 擷取成點陣圖 */
+async function captureBlock(el,W){
+  const holder=document.createElement("div");
+  holder.className="wrap pdfdoc";
+  holder.style.cssText=`position:fixed;left:-12000px;top:0;width:${W}px;max-width:none;background:#fff;padding:0`;
+  holder.appendChild(el);
+  document.body.appendChild(holder);
+  try{ return await html2canvas(holder,{scale:2,backgroundColor:"#ffffff",windowWidth:W+40,logging:false}); }
+  finally{ holder.remove(); }
+}
+/* 把擷取到的長圖切成 A4 直式頁 */
+async function addCanvasPages(pdf,canvas,started){
+  const m=10,availW=210-2*m,availH=297-2*m;
+  const pxmm=canvas.width/availW,pageH=Math.floor(availH*pxmm);
+  let y=0;
+  while(y<canvas.height){
+    let h=Math.min(pageH,canvas.height-y);
+    if(y+h<canvas.height) h=safeCut(canvas,y,h);
+    const c=document.createElement("canvas");c.width=canvas.width;c.height=h;
+    const cx=c.getContext("2d");cx.fillStyle="#fff";cx.fillRect(0,0,c.width,h);
+    cx.drawImage(canvas,0,y,canvas.width,h,0,0,canvas.width,h);
+    if(started) pdf.addPage("a4","portrait");
+    pdf.addImage(c.toDataURL("image/jpeg",0.92),"JPEG",m,m,availW,h/pxmm);
+    started=true;y+=h;
+    await sleep(0);
+  }
+  return started;
+}
+/* jsPDF 內建字型不支援中文，標題改用瀏覽器字型畫成圖片再貼上 */
+function captionImage(text,widthMM,heightMM){
+  const k=8;                                   // 每 mm 8px，約 200dpi
+  const w=Math.round(widthMM*k),h=Math.round(heightMM*k);
+  const c=document.createElement("canvas");c.width=w;c.height=h;
+  const x=c.getContext("2d");
+  x.fillStyle="#fff";x.fillRect(0,0,w,h);
+  x.fillStyle="#5A5A5A";
+  x.textBaseline="middle";
+  x.font=`${Math.round(h*0.62)}px "Microsoft JhengHei","Noto Sans TC","PingFang TC",sans-serif`;
+  let t=text;
+  if(x.measureText(t).width>w){               // 太長就從中間省略
+    while(t.length>8&&x.measureText(t+"…").width>w) t=t.slice(0,Math.floor(t.length*0.9));
+    t+="…";
+  }
+  x.fillText(t,0,h/2);
+  return c.toDataURL("image/png");
+}
+/* 單張工程圖獨立成頁，原始像素、不重新編碼 */
+async function addDrawingPage(pdf,z,started){
+  await loadImg(z.p.src);
+  const land=z.p.w>=z.p.h;
+  if(started) pdf.addPage("a4",land?"landscape":"portrait");
+  else pdf.deletePage(1),pdf.addPage("a4",land?"landscape":"portrait");
+  const pw=land?297:210,ph=land?210:297,m=8,top=13;
+  const availW=pw-2*m,availH=ph-top-m;
+  const k=Math.min(availW/z.p.w,availH/z.p.h);
+  const w=z.p.w*k,h=z.p.h*k;
+  const cap=`${z.name} · P${z.p.no}${z.p.drawing?" · 工程圖":""} · ${z.p.w}×${z.p.h} px`;
+  pdf.addImage(captionImage(cap,availW,4),"PNG",m,5,availW,4);
+  pdf.addImage(z.p.src,z.p.src.startsWith("data:image/png")?"PNG":"JPEG",
+               m+(availW-w)/2,top+(availH-h)/2,w,h,undefined,"FAST");
+  await sleep(0);
+  return true;
+}
+
+async function buildReportPdf(){
+  await ensurePdfLibs();
+  document.querySelectorAll("#details details").forEach(d=>d.open=true);
+  const d=new Date(),p=n=>String(n).padStart(2,"0");
+  const stamp=`${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  const parts=[...new Set(results.map(r=>r.part).filter(Boolean))];
+  const ng=results.reduce((a,r)=>a+r.stat.ng,0),wn=results.reduce((a,r)=>a+r.stat.warn,0),
+        sp=results.reduce((a,r)=>a+(r.stat.susp||0),0);
+  const head=`<div class="pdfhead"><h2>FAI 尺寸判讀報告</h2>
+    <div class="meta">產出時間 ${stamp} ・ 資料 ${results.length} 份 ・ 邊界門檻 ${(threshold*100).toFixed(0)}%
+    ・ 超出公差 ${ng} ・ 邊界警示 ${wn}${sp?` ・ 疑似解析錯誤 ${sp}`:""}</div>
+    ${parts.length?`<div class="meta">料號 ${esc(parts.join(" / "))}</div>`:""}</div>`;
+
+  const W=1000;
+  const clone=document.createElement("div");
+  clone.innerHTML=head+$("reportPanel").innerHTML
+    .replace(/onclick="openViewer\(\d+\)"/g,"").replace(/ · 點圖放大/g,"");
+  clone.querySelectorAll("[id]").forEach(e=>e.removeAttribute("id"));
+  clone.querySelectorAll(".pages").forEach(el=>{        // 圖庫改成獨立頁，這裡只留說明
+    const n=document.createElement("div");
+    n.style.cssText="font-size:12px;color:var(--ink-2);margin:4px 0 2px";
+    n.textContent=`工程圖 ${el.children.length} 張，以原始解析度附於本節之後。`;
+    el.replaceWith(n);});
+  const act=clone.querySelector(".actions");if(act)act.remove();
+
+  // 依序組版：前言 → 每份資料（明細在前、工程圖在後，與畫面一致）
+  const root=clone.querySelector(".detroot");
+  const dets=root?[...root.children].filter(e=>e.tagName==="DETAILS"):[];
+  if(root) root.remove();
+  const seq=[{type:"html",el:clone}];
+  for(const el of dets){
+    const ri=+el.dataset.ri;
+    const box=document.createElement("div");box.appendChild(el);
+    seq.push({type:"html",el:box});                       // 先明細
+    RPT_PAGES.filter(z=>z.ri===ri).forEach(z=>seq.push({type:"img",z}));   // 再工程圖，與畫面順序一致
+  }
+
+  const {jsPDF}=window.jspdf;
+  const pdf=new jsPDF({unit:"mm",format:"a4",compress:true});
+  let started=false;
+  for(const s of seq){
+    if(s.type==="img") started=await addDrawingPage(pdf,s.z,started);
+    else started=await addCanvasPages(pdf,await captureBlock(s.el,W),started);
+  }
+  const n=pdf.getNumberOfPages();
+  for(let i=1;i<=n;i++){pdf.setPage(i);pdf.setFontSize(8);pdf.setTextColor(130);
+    const sz=pdf.internal.pageSize;
+    pdf.text(`${i} / ${n}`,sz.getWidth()-10,sz.getHeight()-4,{align:"right"});}
+  return {blob:pdf.output("blob"),parts,d};
+}
+
+async function exportPDF(){
+  if(!results.length){alert("還沒有判讀結果，請先執行判讀。");return;}
+  const btn=$("pdfBtn"),label=btn.textContent;
+  btn.disabled=true;btn.textContent="產生 PDF…";pdfMsg("正在排版…");
+  try{
+    let target=null,cancelled=false;
+    try{target=await getReportDir();}
+    catch(e){if(e&&e.name==="AbortError")cancelled=true;}
+    if(cancelled){pdfMsg("已取消");return;}
+
+    const {blob,parts,d}=await buildReportPdf();
+    const p=n=>String(n).padStart(2,"0");
+    const ymd=`${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}`;
+    const hms=`${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+    // 檔名：FAI_report_序號_第一個料號_x檔案數_日期_時間
+    const tag=(parts[0]||"NA").replace(/[\\/:*?"<>|\s]/g,"");
+    const cnt=`x${results.length}`;
+    if(target){
+      const seq=await nextSeq(target.dir);
+      const name=`FAI_report_${seq}_${tag}_${cnt}_${ymd}_${hms}.pdf`;
+      const fh=await target.dir.getFileHandle(name,{create:true});
+      const ws=await fh.createWritable();await ws.write(blob);await ws.close();
+      pdfMsg(`已存檔：${target.root.name}\\${REPORT_DIR}\\${name}`);
+    }else{
+      const name=`FAI_report_001_${tag}_${cnt}_${ymd}_${hms}.pdf`;
+      const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;
+      a.click();setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+      pdfMsg(`已下載 ${name}。以 file:// 開啟時瀏覽器禁止直接寫入資料夾，改用 http://localhost 開啟本檔即可自動存入 report\\`,true);
+    }
+  }catch(e){pdfMsg("失敗："+(e.message||e),true);}
+  finally{btn.disabled=false;btn.textContent=label;}
+}
+
+/* ================== 工程圖檢視器 ================== */
+const VIEW=[];let vz=1,vx=0,vy=0,vNat={w:0,h:0};
+function openViewer(i){
+  const it=VIEW[i];if(!it)return;
+  $("vName").textContent=it.label;
+  const img=$("vImg");
+  img.onload=()=>{vNat={w:img.naturalWidth,h:img.naturalHeight};fitView();};
+  img.src=it.src;$("vDl").dataset.src=it.src;$("vDl").dataset.name=it.file;
+  $("viewer").classList.add("on");$("viewer").setAttribute("aria-hidden","false");
+}
+function applyView(){
+  $("vImg").style.transform=`translate(${vx}px,${vy}px) scale(${vz})`;
+  $("vZoom").textContent=Math.round(vz*100)+"%";
+}
+function fitView(){
+  const st=$("vStage");
+  vz=Math.min(st.clientWidth/vNat.w,st.clientHeight/vNat.h)*0.98;
+  vx=(st.clientWidth-vNat.w*vz)/2;vy=(st.clientHeight-vNat.h*vz)/2;applyView();
+}
+function zoomAt(cx,cy,f){
+  const nz=Math.min(12,Math.max(.05,vz*f));
+  vx=cx-(cx-vx)*(nz/vz);vy=cy-(cy-vy)*(nz/vz);vz=nz;applyView();
+}
+function closeViewer(){$("viewer").classList.remove("on");$("viewer").setAttribute("aria-hidden","true");$("vImg").src="";}
+$("vClose").onclick=closeViewer;
+$("vFit").onclick=fitView;
+$("vOne").onclick=()=>{const st=$("vStage");zoomAt(st.clientWidth/2,st.clientHeight/2,1/vz);};
+$("vIn").onclick=()=>{const st=$("vStage");zoomAt(st.clientWidth/2,st.clientHeight/2,1.25);};
+$("vOut").onclick=()=>{const st=$("vStage");zoomAt(st.clientWidth/2,st.clientHeight/2,.8);};
+$("vDl").onclick=e=>{const a=document.createElement("a");a.href=e.target.dataset.src;
+  a.download=(e.target.dataset.name||"drawing")+".png";a.click();};
+$("vStage").addEventListener("wheel",e=>{e.preventDefault();
+  const r=e.currentTarget.getBoundingClientRect();
+  zoomAt(e.clientX-r.left,e.clientY-r.top,e.deltaY<0?1.15:1/1.15);},{passive:false});
+$("vStage").addEventListener("dblclick",e=>{
+  const r=e.currentTarget.getBoundingClientRect();
+  if(vz>1.05) fitView(); else zoomAt(e.clientX-r.left,e.clientY-r.top,2.5/vz);});
+let dragging=false,lx=0,ly=0;
+$("vStage").addEventListener("pointerdown",e=>{dragging=true;lx=e.clientX;ly=e.clientY;
+  e.currentTarget.classList.add("drag");e.currentTarget.setPointerCapture(e.pointerId);});
+$("vStage").addEventListener("pointermove",e=>{if(!dragging)return;
+  vx+=e.clientX-lx;vy+=e.clientY-ly;lx=e.clientX;ly=e.clientY;applyView();});
+["pointerup","pointercancel"].forEach(t=>$("vStage").addEventListener(t,e=>{
+  dragging=false;e.currentTarget.classList.remove("drag");}));
+window.addEventListener("keydown",e=>{
+  if(!$("viewer").classList.contains("on"))return;
+  if(e.key==="Escape")closeViewer();
+  if(e.key==="+"||e.key==="=")$("vIn").click();
+  if(e.key==="-")$("vOut").click();
+  if(e.key==="0")fitView();
+});
+
+document.documentElement.style.setProperty("--pgw","100%");
+</script>
+</body>
+</html>

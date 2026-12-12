@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>快選模型</title>
+<style>
+:root{--bg:#eef2f4;--panel:#fff;--ink:#1d2b33;--mute:#62737d;--line:#d3dde2;--go:#17803d;--star:#c98a00;--free:#1f6fb2;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#141b20;--panel:#1c252b;--ink:#e3eaee;--mute:#91a2ab;--line:#2d3a42;--go:#3fbf6a;--star:#f0b429;--free:#5aa8ec;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Microsoft JhengHei","PingFang TC","Noto Sans TC",system-ui,sans-serif}
+main{max-width:720px;margin:0 auto;padding:24px 16px 80px}
+h1{font-size:26px;margin:0 0 4px;letter-spacing:.02em}
+p.lead{margin:0 0 18px;color:var(--mute)}
+.banner{margin:0 0 18px;padding:12px 14px;border:1px solid #b9d7c4;border-radius:10px;background:#e8f5ec;color:#1d2b33;font-size:13px;line-height:1.55}
+.banner code{font-family:Consolas,monospace;background:rgba(0,0,0,.07);padding:1px 4px;border-radius:4px}
+@media (prefers-color-scheme:dark){.banner{background:#1b2a21;border-color:#2f4a38;color:#dfe9e2}}
+code{font-family:Consolas,monospace;font-size:.95em}
+.bar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+input[type=text]{flex:1;min-width:180px;padding:9px 12px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);font:inherit}
+.tabs button,.row button{font:inherit;cursor:pointer;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:8px;padding:8px 14px}
+.tabs button[aria-pressed=true]{background:var(--go);border-color:var(--go);color:#fff}
+.tpl{display:flex;align-items:center;gap:8px;margin-bottom:18px;color:var(--mute);font-size:13px}
+.tpl input{font-family:Consolas,monospace;font-size:13px}
+h2{font-size:13px;color:var(--mute);margin:20px 0 6px;font-weight:600}
+.row{display:flex;align-items:center;gap:6px;padding:6px 6px 6px 12px;background:var(--panel);border:1px solid var(--line);border-radius:8px;margin-bottom:6px}
+.row .name{flex:1;text-align:left;border:0;background:none;padding:6px 0;font-weight:600}
+.row .name:hover{color:var(--go)}
+.row .t{padding:4px 9px;font-size:13px;color:var(--mute)}
+.row .t.on.s{color:var(--star);border-color:var(--star)}
+.row .t.on.f{color:var(--free);border-color:var(--free)}
+button:focus-visible,input:focus-visible{outline:2px solid var(--go);outline-offset:2px}
+.empty{color:var(--mute);padding:20px 0}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--go);color:#fff;padding:10px 18px;border-radius:8px;opacity:0;transition:opacity .2s;pointer-events:none;font-family:Consolas,monospace}
+#toast.show{opacity:1}
+</style>
+</head>
+<body>
+<main>
+<h1>快選模型</h1>
+<p class="lead">Hermes 桌面版請直接用 App 側邊欄的「快選模型」：點選模型，指令會自動送到目前對話。這個頁是純瀏覽器版本，點選會複製 <code>/model &lt;name&gt;</code>，適合沒有 Desktop App 或想自己貼上的情境。用 ☆ 標推薦、用「免費」標免費模型，設定會記在這台電腦的瀏覽器。</p>
+<div class="banner"><strong>建議：</strong>Hermes 桌面版的「快選模型」外掛已裝在 <code>D:\hermes\desktop-plugins\quick-model\plugin.js</code>，開 App → 側邊欄「快選模型」即可點選自動切換；本頁在瀏覽器中開時只能複製，不能控制 App。</div>
+<div class="bar">
+  <input type="text" id="q" placeholder="搜尋模型" aria-label="搜尋模型">
+  <div class="tabs" role="group" aria-label="篩選">
+    <button data-f="all" aria-pressed="true">全部</button>
+    <button data-f="star" aria-pressed="false">推薦</button>
+    <button data-f="free" aria-pressed="false">免費</button>
+  </div>
+</div>
+<label class="tpl">指令格式 <input type="text" id="tpl" aria-label="指令格式"></label>
+<div id="list"></div>
+</main>
+<div id="toast" role="status"></div>
+<script>
+const GROUPS={
+ "Anthropic":["Fable 5.2","Opus 5.5","Sonnet 5.5","Haiku 5.5"],
+ "OpenAI":["GPT-6.2-astra","GPT-6.2-astra-pro","GPT-6.2-sol","GPT-6.2-sol-pro","GPT-6.1-terra","GPT-6-luna","GPT-6-luna-pro","GPT-5.5","GPT-5.5-pro","GPT-5.4-mini"],
+ "Google":["Gemini 4 Neon","Gemini 4 Hydrogen","Gemini 4 Carbon","Gemini 4 Argon","Gemini 3.8 Flash"],
+ "xAI":["Grok 4.7"],
+ "DeepSeek":["DeepSeek V4 Pro","DeepSeek V4 Pro 0813","DeepSeek V4.1 Flash"],
+ "本機（custom）":["Qwen3.8-27B-UD-Q4_K_M"]
+};
+const DEF={star:["Sonnet 5.5","GPT-5.5","Gemini 3.8 Flash"],free:["Qwen3.8-27B-UD-Q4_K_M"],tpl:"/model {name}"};
+let st;
+try{st=JSON.parse(localStorage.getItem("qm"))}catch(e){}
+if(!st||!st.star)st=JSON.parse(JSON.stringify(DEF));
+const save=()=>{try{localStorage.setItem("qm",JSON.stringify(st))}catch(e){}};
+let filter="all";
+const $=s=>document.querySelector(s);
+$("#tpl").value=st.tpl;
+$("#tpl").oninput=e=>{st.tpl=e.target.value;save()};
+function toggle(k,n){const a=st[k],i=a.indexOf(n);i<0?a.push(n):a.splice(i,1);save();render()}
+function copy(n){
+ const cmd=(st.tpl||"{name}").replace("{name}",n);
+ const done=()=>{const t=$("#toast");t.textContent="已複製："+cmd;t.classList.add("show");clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove("show"),1600)};
+ if(navigator.clipboard)navigator.clipboard.writeText(cmd).then(done,()=>fallback(cmd,done));else fallback(cmd,done);
+}
+function fallback(c,done){const ta=document.createElement("textarea");ta.value=c;document.body.appendChild(ta);ta.select();try{document.execCommand("copy")}catch(e){}ta.remove();done()}
+function render(){
+ const q=$("#q").value.trim().toLowerCase(),box=$("#list");box.innerHTML="";let n=0;
+ for(const[g,ms]of Object.entries(GROUPS)){
+  const vis=ms.filter(m=>m.toLowerCase().includes(q)&&(filter=="all"||st[filter].includes(m)));
+  if(!vis.length)continue;
+  const h=document.createElement("h2");h.textContent=g;box.appendChild(h);
+  for(const m of vis){n++;
+   const r=document.createElement("div");r.className="row";
+   const s=st.star.includes(m),f=st.free.includes(m);
+   r.innerHTML=`<button class="name"></button><button class="t s${s?" on":""}" aria-pressed="${s}" title="推薦">${s?"★":"☆"}</button><button class="t f${f?" on":""}" aria-pressed="${f}">免費</button>`;
+   r.children[0].textContent=m;r.children[0].onclick=()=>copy(m);
+   r.children[1].onclick=()=>toggle("star",m);r.children[2].onclick=()=>toggle("free",m);
+   box.appendChild(r)}
+ }
+ if(!n)box.innerHTML=`<p class="empty">${filter=="all"?"找不到符合的模型，換個關鍵字試試。":"這個分類還沒有模型，到「全部」點 ☆ 或「免費」加入。"}</p>`;
+}
+document.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>{filter=b.dataset.f;document.querySelectorAll(".tabs button").forEach(x=>x.setAttribute("aria-pressed",x==b));render()});
+$("#q").oninput=render;
+render();
+</script>
+</body>
+</html>

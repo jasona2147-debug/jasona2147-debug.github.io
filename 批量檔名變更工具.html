@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>批量檔名變更工具</title>
+<style>
+body{font-family:"Microsoft JhengHei",sans-serif;max-width:960px;margin:20px auto;padding:0 16px;color:#222}
+h1{font-size:20px}
+fieldset{border:1px solid #ccc;border-radius:6px;margin-bottom:12px;padding:10px 14px}
+legend{font-weight:bold}
+label{display:inline-block;margin:4px 12px 4px 0}
+input[type=text],input[type=number]{padding:4px 6px;border:1px solid #aaa;border-radius:4px}
+button{padding:6px 14px;margin:4px 6px 4px 0;border:0;border-radius:4px;background:#2563eb;color:#fff;cursor:pointer}
+button.g{background:#555}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{border:1px solid #ddd;padding:4px 8px;text-align:left;word-break:break-all}
+th{background:#f3f4f6}
+.skip{color:#999}.dup{background:#fee2e2}.same{color:#999}
+small{color:#666}
+textarea{width:100%;height:80px;font-family:monospace}
+</style>
+</head>
+<body>
+<h1>批量檔名變更工具</h1>
+
+<fieldset><legend>1. 載入檔案</legend>
+<input type="file" id="files" multiple>
+<p><small>或貼上檔名清單(一行一個):</small></p>
+<textarea id="paste" placeholder="1960105589N002_20260929.dwg"></textarea>
+</fieldset>
+
+<fieldset><legend>2. 規則(依序套用)</legend>
+<label>只處理「檔名開頭」是(多個用逗號分開,空白=全部)
+<input type="text" id="filter" value="195,196" size="14"></label><br>
+<label>前 <input type="number" id="lock" value="14" min="0" style="width:60px"> 碼不動</label>
+<label><input type="checkbox" id="keepExt" checked> 副檔名不更動</label><br>
+<label>要換掉的內容
+<select id="mode">
+<option value="date">「_」後面的 8 位數字(日期)</option>
+<option value="all">「_」後面的全部內容</option>
+<option value="text">我自己指定的文字 →</option>
+</select></label>
+<label><input type="text" id="find" size="12" placeholder="僅「指定文字」時填"></label><br>
+<label>換成<input type="text" id="repl" value="EVT" size="16"></label><br>
+<label>加前綴<input type="text" id="prefix" size="10"></label>
+<label>加後綴(副檔名前)<input type="text" id="suffix" size="10"></label>
+<p><small>範例:1960105589N002_20260929.dwg → 1960105589N002_EVT.dwg</small></p>
+</fieldset>
+
+<fieldset><legend>3. 預覽與輸出</legend>
+<button onclick="render()">重新預覽</button>
+<button onclick="dlBat()">下載 rename.bat</button>
+<button class="g" onclick="copyBat()">複製 bat 內容</button>
+<button class="g" onclick="dlCopies()">下載改名後的檔案副本</button>
+<p id="stat"></p>
+<table><thead><tr><th>#</th><th>原檔名</th><th>新檔名</th></tr></thead><tbody id="tb"></tbody></table>
+<p><small>提醒:瀏覽器無法直接修改硬碟檔名。請將 rename.bat 放進檔案所在資料夾後雙擊執行,或下載改名後的副本。</small></p>
+</fieldset>
+
+<script>
+const $=id=>document.getElementById(id);
+let items=[],fileMap={};
+$('files').onchange=e=>{fileMap={};[...e.target.files].forEach(f=>fileMap[f.name]=f);render()};
+document.querySelectorAll('input,textarea,select').forEach(el=>el.addEventListener('input',render));
+
+function names(){
+  const a=Object.keys(fileMap);
+  const b=$('paste').value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
+  return [...new Set([...a,...b])];
+}
+function convert(name){
+  let ext='',base=name;
+  if($('keepExt').checked){const i=name.lastIndexOf('.');if(i>0){base=name.slice(0,i);ext=name.slice(i)}}
+  const n=Math.max(0,parseInt($('lock').value)||0);
+  let head=base.slice(0,n),tail=base.slice(n);
+  const m=$('mode').value,r=$('repl').value;
+  if(m==='date')tail=tail.replace(/_\d{8}/,'_'+r);
+  else if(m==='all')tail=tail.replace(/_.*/,'_'+r);
+  else if($('find').value)tail=tail.split($('find').value).join(r);
+  return $('prefix').value+head+tail+$('suffix').value+ext;
+}
+function render(){
+  const keys=$('filter').value.split(/[,,\s]+/).filter(Boolean);
+  const flt={test:n=>!keys.length||keys.some(k=>n.startsWith(k))};
+  items=[];
+  try{
+    names().forEach(o=>{
+      const ok=!flt||flt.test(o);
+      items.push({o,n:ok?convert(o):o,ok});
+    });
+  }catch(e){$('stat').textContent=e.message;return}
+  const cnt={};items.filter(x=>x.ok).forEach(x=>cnt[x.n]=(cnt[x.n]||0)+1);
+  let dup=0;
+  $('tb').innerHTML=items.map((x,i)=>{
+    const d=x.ok&&cnt[x.n]>1;if(d)dup++;
+    x.d=d;
+    const cls=!x.ok?'skip':d?'dup':x.o===x.n?'same':'';
+    return `<tr class="${cls}"><td>${i+1}</td><td>${esc(x.o)}</td><td>${x.ok?esc(x.n)+(d?' ⚠重複':''):'(略過)'}</td></tr>`;
+  }).join('');
+  $('stat').textContent=`共 ${items.length} 個檔案,將變更 ${items.filter(x=>x.ok&&x.o!==x.n).length} 個`+(dup?`,⚠ ${dup} 個新檔名重複!`:'');
+}
+const esc=s=>s.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+function batText(){
+  const l=items.filter(x=>x.ok&&x.o!==x.n&&!x.d).map(x=>`ren "${x.o}" "${x.n}"`);
+  return '@echo off\r\nchcp 65001 >nul\r\n'+l.join('\r\n')+'\r\necho 完成\r\npause\r\n';
+}
+function save(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)}
+function dlBat(){render();save(new Blob([batText()],{type:'text/plain'}),'rename.bat')}
+function copyBat(){render();navigator.clipboard.writeText(batText()).then(()=>alert('已複製'))}
+function dlCopies(){
+  render();
+  const l=items.filter(x=>x.ok&&fileMap[x.o]&&!x.d);
+  if(!l.length){alert('請先用「選擇檔案」載入實際檔案');return}
+  l.forEach((x,i)=>setTimeout(()=>save(fileMap[x.o],x.n),i*300));
+}
+render();
+</script>
+</body>
+</html>

@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>照片補正程式 v1.7（網頁版）</title>
+<style>
+:root{--bg:#1e1e1e;--panel:#2c2c2c;--text:#fff;--btn:#444;--btn2:#666;--track:#555;--bar:#333;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:light){:root:not([data-theme="dark"]){--bg:#eee;--panel:#fff;--text:#222;--btn:#ddd;--btn2:#ccc;--track:#bbb;--bar:#ddd}}
+:root[data-theme="dark"]{--bg:#1e1e1e;--panel:#2c2c2c;--text:#fff;--btn:#444;--btn2:#666;--track:#555;--bar:#333}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-family:"Microsoft JhengHei","PingFang TC",Arial,sans-serif;min-height:100vh;display:flex;flex-direction:column}
+.main{display:flex;gap:14px;padding:14px;flex:1;flex-wrap:wrap}
+.ctrl{background:var(--panel);border-radius:10px;padding:14px;width:430px;max-width:100%}
+h1{font-size:20px;text-align:center;margin:6px 0 12px}
+h3{font-size:14px;margin:16px 0 8px}
+button{border:0;border-radius:6px;color:#fff;padding:10px 12px;font:inherit;cursor:pointer;background:var(--btn)}
+button:hover{filter:brightness(1.15)}
+.row{display:flex;gap:8px}.row>button{flex:1}
+.row2{display:flex;align-items:center;gap:6px;margin:9px 0}
+.row2 label{width:100px;font-size:13px;flex:none}
+.row2 input[type=range]{flex:1;accent-color:#2196F3;min-width:0}
+.row2 output{width:38px;text-align:right;font-size:13px;font-variant-numeric:tabular-nums}
+.row2 button{padding:4px 10px;background:var(--btn2);font-weight:bold}
+.view{flex:1;display:flex;gap:14px;min-width:300px;flex-wrap:wrap}
+.pane{flex:1;min-width:280px;text-align:center}
+.pane h2{font-size:15px;margin:4px 0 8px}
+canvas{max-width:100%;height:auto;background:#0003;border-radius:6px}
+#status{background:var(--bar);padding:6px 12px;font-size:13px}
+#modal{position:fixed;inset:0;background:#000d;display:none;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:16px;z-index:9}
+#modal img{max-width:100%;max-height:75%;border-radius:6px}
+#modal p{color:#fff;margin:0;text-align:center}
+</style>
+</head>
+<body>
+<div class="main">
+ <div class="ctrl">
+  <h1>照片補正程式</h1>
+  <div class="row">
+   <button id="bLoad" style="padding:14px">📂 載入照片</button>
+   <button id="bPaste" style="background:#0066cc;font-weight:bold;padding:14px">📋 貼上截圖<br><small>(Ctrl+V)</small></button>
+  </div>
+  <input type="file" id="file" accept="image/*" hidden>
+  <h3>🚀 一鍵優化</h3>
+  <div class="row">
+   <button style="background:#4CAF50" data-lv="1">輕度優化<br><small>（更柔和）</small></button>
+   <button style="background:#FF9800" data-lv="2">中度優化<br><small>（推薦）</small></button>
+  </div>
+  <h3>🔧 手動調整（拖曳或點 ± 微調）</h3>
+  <div id="sliders"></div>
+  <h3>🪞 鏡射</h3>
+  <div class="row"><button id="bFlip" style="background:#9C27B0">↔ 鏡射（水平）</button></div>
+  <h3>↩️ 還原功能</h3>
+  <div class="row">
+   <button id="bUndo" style="background:#607D8B">↩ 回上一步</button>
+   <button id="bReset" style="background:#555">🔄 完全重置</button>
+  </div>
+  <button id="bSave" style="width:100%;margin-top:18px;padding:16px;background:#2196F3;font-weight:bold">💾 儲存補正照片（高品質）</button>
+  <div class="row" style="margin-top:8px;font-size:13px;align-items:center">格式
+   <select id="fmt" style="flex:1;padding:6px"><option value="jpeg">JPEG（品質 98）</option><option value="png">PNG</option><option value="webp">WEBP（品質 95）</option></select>
+  </div>
+ </div>
+ <div class="view">
+  <div class="pane"><h2>原始照片</h2><canvas id="cO" width="600" height="400"></canvas></div>
+  <div class="pane"><h2>補正後（電影質感）</h2><canvas id="cE" width="600" height="400"></canvas></div>
+ </div>
+</div>
+<div id="status">✅ v1.7 已支援截圖貼上 (Ctrl+V)，也可直接拖曳圖片進來</div>
+<div id="modal">
+ <p>長按（手機）或按右鍵（電腦）圖片即可另存新檔</p>
+ <img id="outImg" alt="補正後照片">
+ <button id="bClose" style="background:#555">關閉</button>
+</div>
+<script>
+const DEF={b:0.90,c:2.28,s:1.88,h:3.5}, RESET={b:0.90,c:1.0,s:1.0,h:1.0};
+const SL=[
+ {k:'b',t:'亮度',min:0.3,max:1.8,step:0.05},
+ {k:'c',t:'對比',min:1.0,max:3.8,step:0.05},
+ {k:'s',t:'色彩飽和度',min:0.6,max:3.0,step:0.05},
+ {k:'h',t:'清晰度/銳利度',min:1.0,max:6.0,step:0.1}];
+const $=id=>document.getElementById(id), st=t=>$('status').textContent=t;
+const el={};
+SL.forEach(o=>{
+ const r=document.createElement('div');r.className='row2';
+ r.innerHTML=`<label>${o.t}</label><button>−</button><input type="range" min="${o.min}" max="${o.max}" step="0.01" value="${DEF[o.k]}"><button>+</button><output></output>`;
+ $('sliders').appendChild(r);
+ const inp=r.querySelector('input'),out=r.querySelector('output'),[bm,bp]=r.querySelectorAll('button');
+ el[o.k]={inp,out};
+ inp.addEventListener('input',()=>{out.textContent=(+inp.value).toFixed(2);render()});
+ inp.addEventListener('change',commit);
+ const adj=d=>{inp.value=Math.max(o.min,Math.min(o.max,+(+inp.value+d).toFixed(2)));inp.dispatchEvent(new Event('input'));commit()};
+ bm.onclick=()=>adj(-o.step);bp.onclick=()=>adj(o.step);
+ out.textContent=DEF[o.k].toFixed(2);
+});
+const get=()=>Object.fromEntries(SL.map(o=>[o.k,+el[o.k].inp.value]));
+function set(p){SL.forEach(o=>{el[o.k].inp.value=p[o.k];el[o.k].out.textContent=(+p[o.k]).toFixed(2)})}
+let hist=[],last=get(),full=null,prev=null; // full: 原圖 canvas, prev: 預覽 ImageData
+function commit(){hist.push(last);if(hist.length>10)hist.shift();last=get()}
+
+// ---- 影像處理（模擬 PIL ImageEnhance + UnsharpMask）----
+function gauss(d,w,h,sigma){
+ const R=Math.ceil(sigma*3),k=[];let sum=0;
+ for(let i=-R;i<=R;i++){const v=Math.exp(-i*i/(2*sigma*sigma));k.push(v);sum+=v}
+ for(let i=0;i<k.length;i++)k[i]/=sum;
+ const t=new Float32Array(d.length),o=new Float32Array(d.length);
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=(y*w+x)*4;
+  for(let c=0;c<3;c++){let a=0;for(let j=-R;j<=R;j++){const xx=Math.min(w-1,Math.max(0,x+j));a+=d[(y*w+xx)*4+c]*k[j+R]}t[i+c]=a}}
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=(y*w+x)*4;
+  for(let c=0;c<3;c++){let a=0;for(let j=-R;j<=R;j++){const yy=Math.min(h-1,Math.max(0,y+j));a+=t[(yy*w+x)*4+c]*k[j+R]}o[i+c]=a}}
+ return o;
+}
+function process(src,p){
+ const w=src.width,h=src.height,d=new Uint8ClampedArray(src.data),n=w*h,N=d.length;
+ for(let i=0;i<N;i+=4){d[i]*=p.b;d[i+1]*=p.b;d[i+2]*=p.b}            // 亮度
+ let sum=0;for(let i=0;i<N;i+=4)sum+=Math.floor(d[i]*.299+d[i+1]*.587+d[i+2]*.114);
+ const m=Math.floor(sum/n+.5);                                        // 對比
+ for(let i=0;i<N;i+=4)for(let c=0;c<3;c++)d[i+c]=m+p.c*(d[i+c]-m);
+ for(let i=0;i<N;i+=4){const g=d[i]*.299+d[i+1]*.587+d[i+2]*.114;     // 飽和度
+  for(let c=0;c<3;c++)d[i+c]=g+p.s*(d[i+c]-g)}
+ if(w>2&&h>2){const o=new Uint8ClampedArray(d);                       // 銳利度（SMOOTH 核心）
+  for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){const i=(y*w+x)*4;
+   for(let c=0;c<3;c++){const q=i+c;
+    const s=o[q-w*4-4+0]*0+o[q-w*4-4]+o[q-w*4]+o[q-w*4+4]+o[q-4]+5*o[q]+o[q+4]+o[q+w*4-4]+o[q+w*4]+o[q+w*4+4];
+    const bl=s/13;d[q]=bl+p.h*(o[q]-bl)}}}
+ const bl=gauss(d,w,h,1.5);                                           // UnsharpMask r=1.5 150% th=3
+ for(let i=0;i<N;i+=4)for(let c=0;c<3;c++){const df=d[i+c]-bl[i+c];if(Math.abs(df)>3)d[i+c]=d[i+c]+df*1.8}
+ return new ImageData(d,w,h);
+}
+function render(){
+ if(!prev)return;
+ const c=$('cE');c.width=prev.width;c.height=prev.height;
+ c.getContext('2d').putImageData(process(prev,get()),0,0);
+}
+function setImage(img){
+ const w=img.naturalWidth||img.width,h=img.naturalHeight||img.height;
+ full=document.createElement('canvas');full.width=w;full.height=h;
+ const fx=full.getContext('2d');fx.fillStyle='#fff';fx.fillRect(0,0,w,h);fx.drawImage(img,0,0);
+ buildPreview();hist=[];last=get();render();
+}
+function buildPreview(){
+ const w=full.width,h=full.height;
+ const sc=Math.min(1,650/Math.max(w,h)),pw=Math.max(1,Math.round(w*sc)),ph=Math.max(1,Math.round(h*sc));
+ const co=$('cO');co.width=pw;co.height=ph;
+ const cx=co.getContext('2d');cx.imageSmoothingQuality='high';cx.drawImage(full,0,0,pw,ph);
+ prev=cx.getImageData(0,0,pw,ph);
+}
+$('bFlip').onclick=()=>{
+ if(!full)return st('⚠ 請先載入或貼上照片');
+ const t=document.createElement('canvas');t.width=full.width;t.height=full.height;
+ const x=t.getContext('2d');x.translate(t.width,0);x.scale(-1,1);x.drawImage(full,0,0);
+ full=t;buildPreview();render();st('↔ 已水平鏡射（原圖與補正圖同步翻轉，可再按一次還原）');
+};
+function loadBlob(b,label){
+ const u=URL.createObjectURL(b),im=new Image();
+ im.onload=()=>{setImage(im);URL.revokeObjectURL(u);st('✅ '+label)};
+ im.onerror=()=>st('⚠ 無法讀取此圖片');im.src=u;
+}
+$('bLoad').onclick=()=>$('file').click();
+$('file').onchange=e=>{const f=e.target.files[0];if(f)loadBlob(f,'已載入：'+f.name);e.target.value=''};
+document.addEventListener('paste',e=>{
+ for(const it of e.clipboardData.items)if(it.type.startsWith('image/')){loadBlob(it.getAsFile(),'已從剪貼簿成功貼上截圖');e.preventDefault();return}
+ st('⚠ 剪貼簿無圖片，請先截圖（Shift+Win+S）再貼上');
+});
+$('bPaste').onclick=async()=>{
+ try{const items=await navigator.clipboard.read();
+  for(const it of items){const t=it.types.find(x=>x.startsWith('image/'));if(t){loadBlob(await it.getType(t),'已從剪貼簿成功貼上截圖');return}}
+  st('⚠ 剪貼簿無圖片，請先截圖（Shift+Win+S）再貼上');
+ }catch(_){st('ℹ 瀏覽器限制讀取剪貼簿，請直接按 Ctrl+V 貼上')}
+};
+addEventListener('dragover',e=>e.preventDefault());
+addEventListener('drop',e=>{e.preventDefault();const f=e.dataTransfer.files[0];if(f&&f.type.startsWith('image/'))loadBlob(f,'已載入：'+f.name)});
+document.querySelectorAll('[data-lv]').forEach(b=>b.onclick=()=>{
+ if(!prev)return st('⚠ 請先載入或貼上照片');
+ const lv=b.dataset.lv;
+ set(lv==='1'?{b:0.96,c:1.75,s:1.40,h:2.0}:DEF);commit();render();
+ st('🚀 已套用 '+(lv==='1'?'輕度（更柔和）':'中度（推薦）')+' 優化');
+});
+$('bUndo').onclick=()=>{
+ if(!hist.length)return st('⚠ 已經是最初始狀態');
+ const p=hist.pop();set(p);last=p;render();st('↩ 已回上一步');
+};
+$('bReset').onclick=()=>{if(!prev)return;set(RESET);hist=[];last=get();render();st('🔄 已完全重置')};
+$('bSave').onclick=()=>{
+ if(!full)return st('⚠ 請先載入或貼上照片');
+ st('⏳ 處理原始解析度中…');
+ setTimeout(()=>{
+  const fx=full.getContext('2d'),res=process(fx.getImageData(0,0,full.width,full.height),get());
+  const c=document.createElement('canvas');c.width=full.width;c.height=full.height;c.getContext('2d').putImageData(res,0,0);
+  const f=$('fmt').value,q=f==='jpeg'?0.98:f==='webp'?0.95:undefined;
+  c.toBlob(b=>{
+   const url=URL.createObjectURL(b);$('outImg').src=url;$('modal').style.display='flex';
+   const a=document.createElement('a');a.href=url;a.download='補正照片.'+(f==='jpeg'?'jpg':f);a.click();
+   st('✅ 已產生補正照片（'+full.width+'×'+full.height+'）');
+  },'image/'+f,q);
+ },30);
+};
+$('bClose').onclick=()=>$('modal').style.display='none';
+</script>
+</body>
+</html>

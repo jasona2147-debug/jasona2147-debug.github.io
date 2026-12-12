@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>文字擷取器（網頁版 OCR）</title>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/opencc-js@1.0.5/dist/umd/full.js"></script>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--tx:#1c2430;--mute:#6b7685;--line:#dde2e8;--pri:#2563eb;--pri2:#1d4ed8;--ok:#16a34a;--err:#dc2626}
+@media(prefers-color-scheme:dark){:root{--bg:#14171c;--card:#1d2128;--tx:#e6e9ee;--mute:#8d97a6;--line:#2e343d;--pri:#3b82f6;--pri2:#60a5fa}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.6 "Microsoft JhengHei","PingFang TC",system-ui,sans-serif}
+.wrap{max-width:900px;margin:0 auto;padding:24px 16px 60px}
+h1{font-size:22px;margin:0 0 4px}
+.sub{color:var(--mute);margin:0 0 18px;font-size:13px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:16px}
+#drop{border:2px dashed var(--line);border-radius:12px;padding:34px 16px;text-align:center;cursor:pointer;transition:.15s;outline:none}
+#drop:hover,#drop:focus,#drop.over{border-color:var(--pri);background:color-mix(in srgb,var(--pri) 7%,transparent)}
+#drop b{font-size:17px}
+#drop small{display:block;color:var(--mute);margin-top:6px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px}
+button,select{font:inherit;padding:8px 14px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--tx);cursor:pointer}
+button:hover:not(:disabled){border-color:var(--pri)}
+button.pri{background:var(--pri);border-color:var(--pri);color:#fff}
+button.pri:hover:not(:disabled){background:var(--pri2)}
+button:disabled{opacity:.5;cursor:not-allowed}
+label.chk{display:flex;gap:6px;align-items:center;color:var(--mute);font-size:14px}
+#list{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:10px;margin-top:14px}
+.it{position:relative;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--bg)}
+.it img,.it .pdf{width:100%;height:90px;object-fit:cover;display:block}
+.it .pdf{display:flex;align-items:center;justify-content:center;font-size:28px}
+.it span{display:block;font-size:11px;padding:3px 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--mute)}
+.it .x{position:absolute;top:3px;right:3px;padding:0 7px;border-radius:50%;line-height:20px;background:#000a;color:#fff;border:0}
+.it.done{outline:2px solid var(--ok)}
+.bar{height:8px;background:var(--line);border-radius:6px;overflow:hidden;margin-top:12px;display:none}
+.bar i{display:block;height:100%;width:0;background:var(--pri);transition:width .2s}
+#status{color:var(--mute);font-size:13px;margin-top:8px;min-height:20px;white-space:pre-wrap}
+#status.err{color:var(--err)}
+textarea{width:100%;min-height:260px;resize:vertical;padding:12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--tx);font:inherit;line-height:1.7}
+#ctx{position:fixed;display:none;background:var(--card);border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 20px #0004;padding:4px;z-index:9}
+#ctx div{padding:7px 18px;cursor:pointer;border-radius:5px}
+#ctx div:hover{background:var(--pri);color:#fff}
+input[type=text],input[type=password]{font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--tx);min-width:0}
+#achg{white-space:pre-wrap;font-size:13px;color:var(--mute);margin-top:10px;max-height:220px;overflow:auto}
+h2{font-size:16px;margin:0 0 4px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>文字擷取器</h1>
+  <p class="sub">圖片 / PDF / 影片字幕（OCR）與語音聽寫（Whisper）。可 Ctrl+V 貼上、右鍵貼上、拖曳或選擇檔案。第一次辨識需連網下載語言模型。</p>
+
+  <div class="card">
+    <div id="drop" tabindex="0">
+      <b>📋 在這裡按 Ctrl+V 貼上圖片　或　按右鍵 → 貼上</b>
+      <small>也可以把圖片 / PDF / 影片（.mp4 等）拖進來，或點一下選擇檔案（可多選）</small>
+    </div>
+    <input id="file" type="file" accept="image/*,video/*,audio/*,.pdf,.mp3,.wav,.m4a,.mp4,.mkv,.mov,.webm,.m4v" multiple hidden>
+    <div class="row">
+      <button id="pasteBtn">貼上剪貼簿圖片</button>
+      <button id="pickBtn">選擇檔案</button>
+      <select id="lang" title="辨識語言">
+        <option value="chi_tra+eng">繁體中文 + 英文</option>
+        <option value="chi_sim+eng">簡體中文 + 英文</option>
+        <option value="eng">英文</option>
+        <option value="chi_tra+jpn">繁體中文 + 日文</option>
+        <option value="jpn+eng">日文 + 英文</option>
+        <option value="chi_tra+kor">繁體中文 + 韓文</option>
+        <option value="kor+eng">韓文 + 英文</option>
+      </select>
+      <label class="chk"><input type="checkbox" id="trad" checked>輸出轉為繁體中文</label>
+    </div>
+    <div class="row">
+      <label class="chk">影片/音檔：
+        <select id="vmode"><option value="audio" selected>語音聽寫</option><option value="ocr">畫面字幕 OCR</option><option value="both">兩者都要</option></select></label>
+      <label class="chk">語音模型
+        <select id="wmodel"><option value="tiny">tiny（最快，約40MB）</option><option value="base" selected>base（約75MB）</option><option value="small">small（較準，約250MB）</option></select></label>
+      <label class="chk">語言
+        <select id="wlang"><option value="chinese" selected>中文</option><option value="english">英文</option><option value="japanese">日文</option><option value="korean">韓文</option><option value="auto">自動偵測</option></select></label>
+    </div>
+    <div class="row">
+      <label class="chk">影片字幕 OCR：每隔
+        <select id="vstep"><option value="0.5">0.5</option><option value="1" selected>1</option><option value="2">2</option><option value="5">5</option></select> 秒取樣</label>
+      <label class="chk">字幕區域
+        <select id="vtop"><option value="0.6,1" selected>畫面下方 40%</option><option value="0.75,1">畫面下方 25%</option><option value="0,0.3">畫面上方 30%</option><option value="0,1">整個畫面</option></select></label>
+    </div>
+    <div id="list"></div>
+    <div class="row">
+      <button class="pri" id="go" disabled>開始辨識</button>
+      <button id="clear" disabled>清空</button>
+    </div>
+    <div class="bar" id="bar"><i id="fill"></i></div>
+    <div id="status"></div>
+  </div>
+
+  <div class="card">
+    <textarea id="out" placeholder="辨識結果會顯示在這裡，可直接編輯..."></textarea>
+    <div class="row">
+      <button id="copy" disabled>複製全部文字</button>
+      <button id="dl" disabled>下載 .txt</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>翻譯（用 Claude 聊天視窗，免金鑰）</h2>
+    <p class="sub" style="margin-bottom:8px">流程：① 選語言後按「複製翻譯提示詞」→ ② 到 Claude 貼上送出 → ③ 把回覆貼回下方結果框。</p>
+    <div class="row">
+      <select id="tlang"><option>繁體中文</option><option>英文</option><option>日文</option><option>韓文</option><option>簡體中文</option></select>
+      <label class="chk"><input type="checkbox" id="tbi">雙語對照</label>
+      <button class="pri" id="cpT">① 複製翻譯提示詞</button>
+      <button id="openC">② 開啟 Claude</button>
+    </div>
+    <div id="astatus" class="sub" style="margin-top:8px"></div>
+    <textarea id="aout" placeholder="③ 把 Claude 的翻譯回覆貼在這裡" style="min-height:200px;margin-top:6px"></textarea>
+        <div class="row">
+      <button id="aCopy">複製結果</button>
+      <button id="aDl">下載結果 .txt</button>
+      <button id="aUse">用結果取代上方文字</button>
+    </div>
+  </div>
+</div>
+<div id="ctx"><div id="ctxPaste">貼上圖片</div></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const PDF_MIN_TEXT_LEN = 10;      // PDF 單頁抽到的文字少於此字數 → 視為掃描頁改用 OCR
+let items = [], busy = false, nextId = 1;
+
+function setStatus(t, err){ const s=$('status'); s.textContent=t; s.className=err?'err':''; }
+function setProg(p){ $('bar').style.display='block'; $('fill').style.width=Math.min(100,p)+'%'; }
+function refresh(){
+  $('go').disabled = busy || !items.length;
+  $('clear').disabled = busy || !items.length;
+  const has = $('out').value.trim().length>0;
+  $('copy').disabled = $('dl').disabled = !has;
+}
+
+/* ---------- 加入圖片 / PDF ---------- */
+function addFile(f, label){
+  const isPdf = f.type==='application/pdf' || /\.pdf$/i.test(f.name||'');
+  const isVideo = (f.type||'').startsWith('video/') || /\.(mp4|mkv|mov|webm|avi|m4v)$/i.test(f.name||'');
+  const isAudio = (f.type||'').startsWith('audio/') || /\.(mp3|wav|m4a|aac|flac|ogg)$/i.test(f.name||'');
+  if(!isPdf && !isVideo && !isAudio && !(f.type||'').startsWith('image/')) return;
+  const it = {id:nextId++, file:f, isPdf, isVideo, isAudio, name:f.name && f.name!=='image.png' ? f.name : (label||'貼上的圖片')+' '+nextId, url:(isPdf||isVideo||isAudio)?null:URL.createObjectURL(f)};
+  items.push(it); render();
+}
+function render(){
+  const box=$('list'); box.innerHTML='';
+  items.forEach(it=>{
+    const d=document.createElement('div'); d.className='it'+(it.done?' done':'');
+    d.innerHTML=(it.isPdf?'<div class="pdf">📄</div>':it.isVideo?'<div class="pdf">🎬</div>':it.isAudio?'<div class="pdf">🎵</div>':'<img src="'+it.url+'">')+'<span></span><button class="x" title="移除">×</button>';
+    d.querySelector('span').textContent=it.name;
+    d.querySelector('.x').onclick=()=>{ if(busy)return; items=items.filter(x=>x!==it); render(); };
+    box.appendChild(d);
+  });
+  refresh();
+}
+
+/* ---------- 貼上 ---------- */
+document.addEventListener('paste', e=>{
+  if(e.target.tagName==='TEXTAREA') return;   // 結果框內照常貼文字
+  let got=false;
+  for(const f of e.clipboardData.files){ addFile(f,'貼上的圖片'); got=true; }
+  if(!got) for(const it of e.clipboardData.items){
+    if(it.kind==='file'){ const f=it.getAsFile(); if(f){addFile(f,'貼上的圖片'); got=true;} }
+  }
+  if(got){ e.preventDefault(); setStatus('已加入圖片，按「開始辨識」。'); }
+  else setStatus('剪貼簿裡沒有圖片。可先用截圖工具（Win+Shift+S）或在圖片上按右鍵「複製圖片」。', true);
+});
+async function pasteFromClipboardApi(){
+  try{
+    const list = await navigator.clipboard.read(); let got=false;
+    for(const c of list) for(const type of c.types){
+      if(type.startsWith('image/')){ const b=await c.getType(type); addFile(new File([b],'image.png',{type}),'貼上的圖片'); got=true; }
+    }
+    setStatus(got?'已加入圖片，按「開始辨識」。':'剪貼簿裡沒有圖片。', !got);
+  }catch(err){
+    setStatus('瀏覽器不允許直接讀取剪貼簿，請點一下上方虛線框後按 Ctrl+V 貼上。', true);
+  }
+}
+$('pasteBtn').onclick = pasteFromClipboardApi;
+
+/* 右鍵選單 */
+const ctx=$('ctx');
+$('drop').addEventListener('contextmenu', e=>{
+  e.preventDefault(); ctx.style.left=e.clientX+'px'; ctx.style.top=e.clientY+'px'; ctx.style.display='block';
+});
+document.addEventListener('click',()=>ctx.style.display='none');
+$('ctxPaste').onclick = pasteFromClipboardApi;
+
+/* 選檔 / 拖曳 */
+$('pickBtn').onclick = ()=>$('file').click();
+$('drop').onclick = ()=>$('file').click();
+$('file').onchange = e=>{ [...e.target.files].forEach(f=>addFile(f)); e.target.value=''; };
+const drop=$('drop');
+['dragenter','dragover'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.add('over');}));
+['dragleave','drop'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove('over');}));
+drop.addEventListener('drop',e=>[...e.dataTransfer.files].forEach(f=>addFile(f)));
+
+/* ---------- OCR ---------- */
+let worker=null, workerLang='', curLabel='', base=0, span=1;
+async function getWorker(lang){
+  if(worker && workerLang===lang) return worker;
+  if(worker){ await worker.terminate(); worker=null; }
+  setStatus('正在載入辨識模型（第一次需下載，請稍候）...');
+  worker = await Tesseract.createWorker(lang, 1, {
+    logger:m=>{
+      if(m.status==='recognizing text'){ setProg((base+m.progress*span)*100); setStatus(curLabel+'：辨識中 '+Math.round(m.progress*100)+'%'); }
+    }
+  });
+  workerLang=lang; return worker;
+}
+const CJK='\\u3000-\\u303f\\u3400-\\u9fff\\uff00-\\uffef\\u3040-\\u30ff\\uac00-\\ud7af';
+function tidy(t){
+  // Tesseract 對中文會在字與字之間插入空白，這裡去除
+  t=t.replace(new RegExp('(['+CJK+'])[ \\t]+(?=['+CJK+'])','g'),'$1');
+  return t.replace(/\n{3,}/g,'\n\n').trim();
+}
+let cc=null;
+function toTrad(t){
+  if(!$('trad').checked) return t;
+  try{ cc = cc || OpenCC.Converter({from:'cn',to:'tw'}); return cc(t); }catch(e){ return t; }
+}
+async function ocr(w, src){ const r=await w.recognize(src); return tidy(r.data.text); }
+
+async function readPdf(w, it){
+  pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  const pdf = await pdfjsLib.getDocument({data:await it.file.arrayBuffer()}).promise;
+  const pages=[];
+  for(let p=1;p<=pdf.numPages;p++){
+    curLabel=it.name+' 第 '+p+'/'+pdf.numPages+' 頁';
+    const page=await pdf.getPage(p);
+    const tc=await page.getTextContent();
+    let text=tidy(tc.items.map(i=>i.str+(i.hasEOL?'\n':'')).join(''));
+    if(text.replace(/\s/g,'').length<PDF_MIN_TEXT_LEN){          // 掃描頁 → 轉圖片 OCR
+      const vp=page.getViewport({scale:2.5});
+      const cv=document.createElement('canvas'); cv.width=vp.width; cv.height=vp.height;
+      await page.render({canvasContext:cv.getContext('2d'),viewport:vp}).promise;
+      text=await ocr(w, cv);
+    }
+    pages.push('----- 第 '+p+' 頁 -----\n'+text);
+    setProg((base+p/pdf.numPages*span)*100);
+  }
+  return pages.join('\n\n');
+}
+
+/* ---------- 影片字幕 ---------- */
+function ts(s){s=Math.floor(s);const p=n=>String(n).padStart(2,'0'),h=Math.floor(s/3600),m=Math.floor(s%3600/60);return (h?p(h)+':':'')+p(m)+':'+p(s%60);}
+function simil(a,b){
+  if(!a||!b) return 0;
+  const bg=s=>{const m=new Map();for(let i=0;i<s.length-1;i++){const k=s.substr(i,2);m.set(k,(m.get(k)||0)+1);}return m;};
+  const A=bg(a),B=bg(b);let n=0;A.forEach((v,k)=>{if(B.has(k))n+=Math.min(v,B.get(k));});
+  return 2*n/(Math.max(a.length-1,0)+Math.max(b.length-1,0)||1);
+}
+async function readVideo(w, it){
+  const step=parseFloat($('vstep').value), [r0,r1]=$('vtop').value.split(',').map(Number);
+  const v=document.createElement('video'); v.muted=true; v.preload='auto'; v.src=URL.createObjectURL(it.file);
+  await new Promise((ok,no)=>{v.onloadedmetadata=ok; v.onerror=()=>no(new Error('瀏覽器無法播放此影片格式（建議使用 mp4 / webm）'));});
+  const dur=v.duration, W=v.videoWidth, H=v.videoHeight, sy=Math.floor(H*r0), sh=Math.floor(H*(r1-r0));
+  const sc=Math.max(1,Math.min(2,1280/W));
+  const cv=document.createElement('canvas'); cv.width=Math.round(W*sc); cv.height=Math.round(sh*sc);
+  const g=cv.getContext('2d',{willReadFrequently:true});
+  const sm=document.createElement('canvas'); sm.width=64; sm.height=16; const sg=sm.getContext('2d',{willReadFrequently:true});
+  const b0=base, s0=span; let prev=null, prevText='', skipped=0; const rows=[];
+  await w.setParameters({tessedit_pageseg_mode:'6'});
+  for(let t=0;t<dur;t+=step){
+    curLabel=it.name+' '+ts(t)+' / '+ts(dur);
+    await Promise.race([new Promise(ok=>{v.onseeked=ok; v.currentTime=Math.min(t+0.1,dur);}), new Promise(ok=>setTimeout(ok,4000))]);
+    g.drawImage(v,0,sy,W,sh,0,0,cv.width,cv.height);
+    sg.drawImage(cv,0,0,64,16); const px=sg.getImageData(0,0,64,16).data;
+    let changed=true;
+    if(prev){ let d=0; for(let i=0;i<px.length;i+=4) d+=Math.abs(px[i]-prev[i]); changed=d/(px.length/4)>8; }
+    prev=px; base=b0+t/dur*s0; span=0; setProg(base*100);
+    setStatus(curLabel+'（已找到 '+rows.length+' 句字幕）');
+    if(!changed && skipped<5){ skipped++; continue; }   // 畫面沒變化就跳過，加快速度
+    skipped=0;
+    const text=(await ocr(w,cv)).replace(/\s*\n\s*/g,' ');
+    if(text.length<2){ prevText=''; continue; }
+    if(simil(text,prevText)<0.6){ rows.push([t,text]); prevText=text; }
+    else if(text.length>prevText.length){ prevText=text; rows[rows.length-1][1]=text; }
+  }
+  await w.setParameters({tessedit_pageseg_mode:'3'});
+  URL.revokeObjectURL(v.src); base=b0; span=s0;
+  return rows.map(r=>'['+ts(r[0])+'] '+r[1]).join('\n');
+}
+
+/* ---------- 語音聽寫（Whisper，在瀏覽器內執行） ---------- */
+let asr=null, asrName='';
+async function getAsr(name){
+  if(asr && asrName===name) return asr;
+  setStatus('正在載入語音辨識模型（第一次需下載，請稍候）...');
+  const T = await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3');
+  const cb = p=>{ if(p.status==='progress'){ setProg(p.progress); setStatus('下載語音模型：'+Math.round(p.progress)+'%'); } };
+  const id = 'Xenova/whisper-'+name;
+  try{
+    if(!navigator.gpu) throw 0;
+    asr = await T.pipeline('automatic-speech-recognition', id, {device:'webgpu', progress_callback:cb});
+  }catch(e){
+    T.env.backends.onnx.wasm.proxy = true;   // 放到背景執行緒，畫面不會卡住
+    asr = await T.pipeline('automatic-speech-recognition', id, {progress_callback:cb});
+  }
+  asrName=name; return asr;
+}
+async function decodeAudio(file){
+  const ac=new (window.AudioContext||window.webkitAudioContext)();
+  let ab; try{ ab=await ac.decodeAudioData(await file.arrayBuffer()); }
+  catch(e){ throw new Error('無法解碼此檔案的音訊（此檔可能沒有音軌，或格式不支援）'); }
+  finally{ ac.close(); }
+  const oc=new OfflineAudioContext(1,Math.ceil(ab.duration*16000),16000);
+  const src=oc.createBufferSource(); src.buffer=ab; src.connect(oc.destination); src.start();
+  return (await oc.startRendering()).getChannelData(0);
+}
+async function readAudio(it){
+  const a=await getAsr($('wmodel').value), lang=$('wlang').value;
+  setStatus(it.name+'：解碼音訊中...');
+  const pcm=await decodeAudio(it.file);
+  setStatus(it.name+'：語音辨識中（音訊越長越久，請勿關閉分頁）...');
+  const opts={chunk_length_s:30, stride_length_s:5, return_timestamps:true, task:'transcribe'};
+  if(lang!=='auto') opts.language=lang;
+  const r=await a(pcm,opts);
+  const ch=r.chunks&&r.chunks.length ? r.chunks : [{timestamp:[0],text:r.text}];
+  return ch.filter(c=>c.text.trim()).map(c=>'['+ts(c.timestamp[0]||0)+'] '+c.text.trim()).join('\n');
+}
+async function processItem(w,it){
+  if(it.isPdf) return readPdf(w,it);
+  if(it.isAudio) return readAudio(it);
+  if(it.isVideo){
+    const m=$('vmode').value;
+    if(m==='audio') return readAudio(it);
+    if(m==='ocr') return readVideo(w,it);
+    const a=await readAudio(it), o=await readVideo(w,it);
+    return '【語音聽寫】\n'+a+'\n\n【畫面字幕】\n'+o;
+  }
+  return ocr(w,it.file);
+}
+
+$('go').onclick = async ()=>{
+  busy=true; refresh(); $('out').value='';
+  const parts=[];
+  try{
+    const vm=$('vmode').value, needOcr=items.some(it=>!it.isAudio && !(it.isVideo && vm==='audio'));
+    const w = needOcr ? await getWorker($('lang').value) : null;
+    for(let i=0;i<items.length;i++){
+      const it=items[i]; base=i/items.length; span=1/items.length; curLabel=it.name;
+      let text = await processItem(w,it);
+      text = toTrad(text);
+      parts.push(items.length>1 ? '===== '+it.name+' =====\n'+text : text);
+      it.done=true; render();
+      $('out').value=parts.join('\n\n'); 
+    }
+    setProg(100);
+    setStatus($('out').value.trim() ? '完成！可直接複製或下載。' : '沒有辨識到文字，請換一張較清楚的圖片或確認語言選項。', !$('out').value.trim());
+  }catch(err){
+    console.error(err);
+    setStatus('發生錯誤：'+(err.message||err)+'\n請確認網路連線正常（需下載辨識模型），且不是被防火牆擋住。', true);
+  }
+  busy=false; refresh();
+};
+
+/* ---------- 輸出 ---------- */
+$('out').addEventListener('input',refresh);
+$('clear').onclick=()=>{ items.forEach(i=>i.url&&URL.revokeObjectURL(i.url)); items=[]; render(); $('out').value=''; $('bar').style.display='none'; setStatus(''); refresh(); };
+$('copy').onclick=async()=>{
+  try{ await navigator.clipboard.writeText($('out').value); }
+  catch(e){ $('out').select(); document.execCommand('copy'); }
+  setStatus('已複製到剪貼簿。');
+};
+$('dl').onclick=()=>{
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([$('out').value],{type:'text/plain;charset=utf-8'}));
+  const first=items[0]?items[0].name.replace(/\.[^.]+$/,''):'辨識結果';
+  a.download=first.replace(/[\\/:*?"<>|]/g,'_')+'_文字.txt'; a.click();
+};
+/* ---------- 翻譯（複製提示詞到 Claude 聊天視窗） ---------- */
+try{ localStorage.removeItem('ak'); }catch(e){}   // 清掉舊版可能存過的金鑰
+const setAI=(t,err)=>{ const e=$('astatus'); e.textContent=t; e.style.color=err?'var(--err)':''; };
+function chunkLines(text,max=3500){
+  const out=[]; let cur='';
+  for(const l of text.split('\n')){ if(cur && cur.length+l.length>max){out.push(cur);cur='';} cur+=(cur?'\n':'')+l; }
+  if(cur) out.push(cur); return out;
+}
+function transPrompt(){
+  const t=$('tlang').value, bi=$('tbi').checked;
+  return '請把以下逐字稿翻譯成'+t+'。保留每行的時間碼，一行對一行，不要合併或省略。'+(bi?'每行先寫原文，下一行縮排兩個空格寫譯文。':'只輸出譯文（含時間碼）。')+'專有名詞使用當地慣用譯名。不要輸出任何說明。\n\n逐字稿：\n';
+}
+let cpState={key:'',i:0};
+async function cpPrompt(f,kind){
+  const src=$('out').value.trim(); if(!src){ setAI('上方沒有文字可處理。',true); return; }
+  const parts=chunkLines(src), key=kind+'|'+src.length+'|'+$('tlang').value;
+  if(cpState.key!==key) cpState={key,i:0};
+  const i=cpState.i%parts.length;
+  try{
+    await navigator.clipboard.writeText(f()+parts[i]);
+    setAI(parts.length>1 ? '已複製第 '+(i+1)+'/'+parts.length+' 段。貼到 Claude 送出後，再按一次複製下一段。' : '已複製（提示詞＋文字），請到 Claude 貼上送出。');
+    cpState.i++;
+  }catch(e){ setAI('瀏覽器不允許寫入剪貼簿。',true); }
+}
+$('cpT').onclick=()=>cpPrompt(transPrompt,'t');
+$('openC').onclick=()=>window.open('https://claude.ai/new','_blank');
+$('aDl').onclick=()=>{ const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([$('aout').value],{type:'text/plain;charset=utf-8'})); a.download='翻譯結果.txt'; a.click(); };
+$('aCopy').onclick=async()=>{ try{ await navigator.clipboard.writeText($('aout').value); setAI('已複製結果。'); }catch(e){ $('aout').select(); document.execCommand('copy'); } };
+$('aUse').onclick=()=>{ if($('aout').value.trim()){ $('out').value=$('aout').value.trim(); refresh(); setAI('已取代上方文字。'); } };
+refresh();
+</script>
+</body>
+</html>
