@@ -34,12 +34,6 @@
   .card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:20px;margin-bottom:16px}
   .card h3{font-size:16px;margin-bottom:10px}
   .card p{color:var(--muted);font-size:13px;margin-bottom:12px}
-  .drop{border:2px dashed var(--border);border-radius:10px;padding:24px;text-align:center;color:var(--muted);font-size:13px;margin-top:12px}
-  .drop.over{border-color:var(--accent);background:rgba(34,197,94,.08);color:var(--fg)}
-  .status{font-size:13px;margin-top:12px;padding:10px 12px;border-radius:8px;display:none}
-  .status.ok{display:block;background:rgba(34,197,94,.12);color:var(--accent)}
-  .status.err{display:block;background:rgba(239,68,68,.12);color:var(--danger)}
-  .status.info{display:block;background:rgba(59,130,246,.12);color:var(--accent2)}
   .tag{font-size:11px;background:var(--chip);color:var(--muted);padding:2px 8px;border-radius:20px;margin-left:8px}
   a{color:var(--accent2)}
   .hidden{display:none}
@@ -56,15 +50,8 @@
   <div class="section-title">本地 HTML 工具</div>
   <div class="grid" id="toolList"></div>
 
-  <div class="section-title">新增工具</div>
-  <div class="card">
-    <p>把 .html 檔案拖進下方，加入本地清單（存在瀏覽器，刷新後仍在）。</p>
-    <div class="drop" id="drop">⬇ 拖曳 .html 檔案到這裡</div>
-  </div>
-
   <div class="hint">
-    說明：「本地工具」清單存在瀏覽器 localStorage，僅影響你的顯示；<br>
-    要讓所有人都能用新工具，請把 .html 放進部署資料夾後，重新上傳整個資料夾至 Cloudflare Pages。
+    說明：新增工具請將 .html 檔案加入 GitHub Pages 儲存庫並發布，之後會出現在此清單。
   </div>
 </div>
 
@@ -84,20 +71,11 @@ const KNOWN = [
   {f:"thermocad_3d.html", d:"ThermoCAD 3D 散熱片設計與熱模擬（需網路載入 Three.js）", net:true},
 ];
 
-const LS_KEY = "james_toolset_v2";
-function loadMods(){ try{ return JSON.parse(localStorage.getItem(LS_KEY))||{}; }catch(e){ return {}; } }
-function saveMods(m){ localStorage.setItem(LS_KEY, JSON.stringify(m)); }
-
 // ---- 本地工具清單 ----
 function renderTools(){
-  const mods = loadMods();
-  const removed = mods.removed || [];
-  const added = mods.added || [];
   const list = document.getElementById("toolList");
-  const all = [...KNOWN, ...added];
   list.innerHTML = "";
-  all.forEach(item=>{
-    if(removed.includes(item.f)) return;
+  KNOWN.forEach(item=>{
     const row = document.createElement("div");
     row.className = "row";
     const netTag = item.net ? '<span class="lock">🌐 需網路</span>' : '<span style="font-size:11px;color:var(--accent)">● 離線</span>';
@@ -115,23 +93,6 @@ function renderTools(){
 }
 function esc(s){ return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;"); }
 function enc(f){ return encodeURIComponent(f); }
-
-// ---- 拖曳新增 ----
-const drop = document.getElementById("drop");
-["dragenter","dragover"].forEach(e=>drop.addEventListener(e,ev=>{ev.preventDefault();drop.classList.add("over");}));
-["dragleave","drop"].forEach(e=>drop.addEventListener(e,ev=>{ev.preventDefault();drop.classList.remove("over");}));
-drop.addEventListener("drop", async ev=>{
-  const files = [...ev.dataTransfer.files].filter(f=>f.name.toLowerCase().endsWith(".html"));
-  if(!files.length) return;
-  const mods = loadMods();
-  const added = mods.added || [];
-  files.forEach(f=>{
-    if(!added.some(a=>a.f===f.name)) added.push({f:f.name, d:"手動新增", net:false});
-  });
-  mods.added = added; saveMods(mods); renderTools();
-  flash("toolStatus","ok","已加入 " + files.length + " 個工具（本地清單）");
-});
-function flash(id,cls,msg){ const el=document.getElementById(id); if(!el)return; el.className="status "+cls; el.textContent=msg; }
 
 renderTools();
 </script>
