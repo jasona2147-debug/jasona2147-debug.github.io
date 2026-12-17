@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Excel 工作表跨檔案複製</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #0f1419;
+    --card: #1a2129;
+    --border: #2c3947;
+    --fg: #e6edf3;
+    --muted: #8b98a5;
+    --accent: #3b82f6;
+    --ok: #22c55e;
+    --err: #ef4444;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 28px;
+    background: var(--bg);
+    color: var(--fg);
+    font: 15px/1.5 "Segoe UI", "Microsoft JhengHei", system-ui, sans-serif;
+  }
+  main { max-width: 760px; margin: 0 auto; }
+  h1 { margin: 0 0 4px; font-size: 24px; }
+  .subtitle { margin: 0 0 20px; color: var(--muted); font-size: 13px; }
+  .card {
+    padding: 20px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--card);
+  }
+  .field { display: grid; gap: 7px; margin-bottom: 18px; }
+  .field label { font-size: 13px; font-weight: 600; }
+  .field input[type="file"], .field select, .field input[type="text"] {
+    width: 100%;
+    padding: 9px 10px;
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    background: var(--bg);
+    color: var(--fg);
+    font: inherit;
+  }
+  .field input[type="file"] { font-size: 13px; }
+  .field select:disabled { opacity: .6; }
+  .file-name { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+  button {
+    padding: 9px 16px;
+    border: 0;
+    border-radius: 7px;
+    background: var(--accent);
+    color: white;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  #status { min-height: 24px; margin-top: 12px; color: var(--muted); font-size: 13px; }
+  #status.ok { color: var(--ok); }
+  #status.err { color: var(--err); }
+  .notice { margin: 14px 0 0; color: var(--muted); font-size: 12px; }
+  @media (max-width: 520px) {
+    body { padding: 16px; }
+    .card { padding: 14px; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>Excel 工作表跨檔案複製</h1>
+  <p class="subtitle">選取來源工作表，複製到另一個活頁簿的最前面</p>
+  <section class="card" aria-label="Excel 工作表複製工具">
+    <div class="field">
+      <label for="sourceFile">1. 來源 Excel 檔案（.xls 或 .xlsx）</label>
+      <input id="sourceFile" type="file" accept=".xls,.xlsx,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
+      <div class="file-name" id="sourceName">尚未選擇來源檔案</div>
+    </div>
+    <div class="field">
+      <label for="sheetSelect">2. 要複製的工作表</label>
+      <select id="sheetSelect" disabled>
+        <option value="">請先選擇來源檔案</option>
+      </select>
+    </div>
+    <div class="field">
+      <label for="destinationFile">3. 目的 Excel 檔案（.xlsx）</label>
+      <input id="destinationFile" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
+      <div class="file-name" id="destinationName">尚未選擇目的檔案</div>
+    </div>
+    <div class="field">
+      <label for="outputName">輸出檔名（留空則自動命名）</label>
+      <input id="outputName" type="text" placeholder="例如：目的活頁簿_已加入工作表.xlsx">
+    </div>
+    <button id="copyButton" type="button" disabled>複製工作表並下載</button>
+    <div id="status" role="status" aria-live="polite">請選取來源檔案、工作表及目的檔案。</div>
+    <p class="notice">
+      檔案只在瀏覽器本機處理，不會上傳；原始目的檔不會被修改，完成後會下載一份新的 .xlsx。會複製工作表資料、公式及部分格式；圖表、圖片、巨集、外部連結及複雜活頁簿功能不保證保留。請先備份重要檔案。
+    </p>
+  </section>
+</main>
+<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+<script>
+const sourceInput = document.getElementById("sourceFile");
+const destinationInput = document.getElementById("destinationFile");
+const sheetSelect = document.getElementById("sheetSelect");
+const copyButton = document.getElementById("copyButton");
+const status = document.getElementById("status");
+let sourceWorkbook = null;
+let busy = false;
+
+function setStatus(message, kind = "") {
+  status.textContent = message;
+  status.className = kind;
+}
+
+function updateButton() {
+  copyButton.disabled = busy || !sourceWorkbook || !sheetSelect.value || !destinationInput.files.length;
+}
+
+sourceInput.addEventListener("change", async () => {
+  sourceWorkbook = null;
+  sheetSelect.replaceChildren(new Option("讀取工作表中…", ""));
+  sheetSelect.disabled = true;
+  document.getElementById("sourceName").textContent =
+    sourceInput.files[0]?.name || "尚未選擇來源檔案";
+  updateButton();
+
+  const file = sourceInput.files[0];
+  if (!file) {
+    setStatus("請選取來源檔案、工作表及目的檔案。");
+    return;
+  }
+  if (!window.XLSX) {
+    sheetSelect.replaceChildren(new Option("轉換程式庫載入失敗", ""));
+    setStatus("程式庫載入失敗，請確認網路連線後重新整理頁面。", "err");
+    return;
+  }
+  try {
+    sourceWorkbook = XLSX.read(await file.arrayBuffer(), {
+      type: "array",
+      cellDates: true,
+      cellStyles: true,
+      cellNF: true
+    });
+    sheetSelect.replaceChildren(...sourceWorkbook.SheetNames.map(name => new Option(name, name)));
+    sheetSelect.disabled = sourceWorkbook.SheetNames.length === 0;
+    setStatus(`已讀取 ${sourceWorkbook.SheetNames.length} 個工作表。`, "ok");
+  } catch (error) {
+    sourceWorkbook = null;
+    sheetSelect.replaceChildren(new Option("無法讀取工作表", ""));
+    setStatus(`來源檔案讀取失敗：${error.message}`, "err");
+  }
+  updateButton();
+});
+
+destinationInput.addEventListener("change", () => {
+  const file = destinationInput.files[0];
+  document.getElementById("destinationName").textContent =
+    file?.name || "尚未選擇目的檔案";
+  if (file && !file.name.toLowerCase().endsWith(".xlsx")) {
+    destinationInput.value = "";
+    document.getElementById("destinationName").textContent = "尚未選擇目的檔案";
+    setStatus("目的檔案請使用 .xlsx 格式；.xlsm 巨集活頁簿不支援。", "err");
+  } else if (file) {
+    setStatus(`已選擇目的檔案：${file.name}`);
+  }
+  updateButton();
+});
+
+sheetSelect.addEventListener("change", updateButton);
+
+function cloneValue(value) {
+  if (value === null || typeof value !== "object") return value;
+  if (value instanceof Date) return new Date(value.getTime());
+  if (Array.isArray(value)) return value.map(cloneValue);
+  const copy = {};
+  for (const [key, child] of Object.entries(value)) copy[key] = cloneValue(child);
+  return copy;
+}
+
+function uniqueSheetName(workbook, originalName) {
+  let name = originalName.slice(0, 31);
+  if (!workbook.SheetNames.includes(name)) return name;
+  for (let suffix = 2; ; suffix++) {
+    const tail = ` (${suffix})`;
+    const candidate = `${originalName.slice(0, 31 - tail.length)}${tail}`;
+    if (!workbook.SheetNames.includes(candidate)) return candidate;
+  }
+}
+
+copyButton.addEventListener("click", async () => {
+  if (busy || !sourceWorkbook || !sheetSelect.value || !destinationInput.files.length) return;
+  if (!window.XLSX) {
+    setStatus("轉換程式庫載入失敗，請確認網路連線後重新整理頁面。", "err");
+    return;
+  }
+
+  busy = true;
+  updateButton();
+  try {
+    const destinationFile = destinationInput.files[0];
+    const outputWorkbook = XLSX.read(await destinationFile.arrayBuffer(), {
+      type: "array",
+      cellDates: true,
+      cellStyles: true,
+      cellNF: true
+    });
+    const sourceSheetName = sheetSelect.value;
+    const copiedSheetName = uniqueSheetName(outputWorkbook, sourceSheetName);
+    const copiedSheet = cloneValue(sourceWorkbook.Sheets[sourceSheetName]);
+
+    XLSX.utils.book_append_sheet(outputWorkbook, copiedSheet, copiedSheetName);
+    outputWorkbook.SheetNames.pop();
+    outputWorkbook.SheetNames.unshift(copiedSheetName);
+    if (outputWorkbook.Workbook?.Sheets?.length) {
+      const copiedMetadata = outputWorkbook.Workbook.Sheets.pop();
+      outputWorkbook.Workbook.Sheets.unshift(copiedMetadata);
+    }
+    if (outputWorkbook.Workbook?.Views?.[0]) {
+      outputWorkbook.Workbook.Views[0].activeTab = 0;
+    }
+
+    const output = XLSX.write(outputWorkbook, {
+      bookType: "xlsx",
+      type: "array",
+      compression: true
+    });
+    const blob = new Blob([output], {
+      type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    });
+    const requestedName = document.getElementById("outputName").value.trim();
+    const defaultName = destinationFile.name.replace(/\.xlsx$/i, "_已加入工作表.xlsx");
+    const outputName = requestedName
+      ? (requestedName.toLowerCase().endsWith(".xlsx") ? requestedName : `${requestedName}.xlsx`)
+      : defaultName;
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = outputName;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setStatus(`已將「${sourceSheetName}」複製到最前面，並開始下載 ${outputName}。`, "ok");
+  } catch (error) {
+    setStatus(`複製失敗：${error.message}`, "err");
+  } finally {
+    busy = false;
+    updateButton();
+  }
+});
+</script>
+</body>
+</html>
