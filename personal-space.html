@@ -212,14 +212,22 @@
     if (item.type === "file") {
       const actions = document.createElement("div");
       actions.className = "entry-actions";
-      const downloadLink = document.createElement("a");
+      const downloadLink = document.createElement("button");
       downloadLink.className = "button primary";
+      downloadLink.type = "button";
       downloadLink.textContent = "下載";
-      downloadLink.href = item.download_url || item.html_url;
-      downloadLink.target = "_blank";
-      downloadLink.rel = "noopener noreferrer";
-      downloadLink.download = item.name;
       downloadLink.setAttribute("aria-label", `下載 ${item.name}`);
+      downloadLink.addEventListener("click", async () => {
+        try {
+          statusEl.textContent = `正在下載 ${item.name}…`;
+          const response = await fetch(item.download_url || item.html_url, { cache: "no-store" });
+          if (!response.ok) throw new Error(`下載失敗：HTTP ${response.status}`);
+          downloadBlob(await response.blob(), item.name);
+          statusEl.textContent = `已開始下載 ${item.name}。`;
+        } catch (error) {
+          statusEl.textContent = error.message || "下載失敗。";
+        }
+      });
       actions.append(downloadLink);
       const deleteLink = document.createElement("a");
       deleteLink.className = "button secondary";
