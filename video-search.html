@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="app-version" content="v2.4 (2026-12-19)">
+<meta name="app-version" content="v2.5 (2026-12-19)">
 <title>YouTube / Bilibili 影片搜尋器</title>
 <style>
 :root{--bg:#f5f6fa;--card:#fff;--tx:#1d2330;--mut:#667085;--bd:#dde1ea;--pri:#e11d48}
@@ -93,7 +93,7 @@ details.exp>summary{cursor:pointer;font-size:13px;font-weight:600;color:var(--pr
   <button id="go" type="button">搜尋</button>
  </div>
  <div id="api">
-  <label>YouTube Data API Key（只會直接傳給 Google，不會外流或出現在分享網址）</label>
+  <label>YouTube Data API Key（用於直接呼叫 Google API；不會加入分享搜尋網址，請妥善保管）</label>
   <div style="display:flex;gap:8px;align-items:center">
    <input id="key" type="password" placeholder="AIza...（支援滑鼠右鍵貼上或 Ctrl+V）" autocomplete="off" spellcheck="false">
    <button class="s" id="pasteKey" type="button" style="white-space:nowrap">貼上</button>
@@ -113,7 +113,7 @@ details.exp>summary{cursor:pointer;font-size:13px;font-weight:600;color:var(--pr
 <ul class="meta" id="tip-yt">
  <li>金鑰欄位支援滑鼠右鍵「貼上」、<code>Ctrl+V</code> 與一鍵「貼上」按鈕，並自動去除首尾空白。</li>
  <li>勾選「記住金鑰」後，金鑰僅存在這台電腦的瀏覽器（下次開啟自動帶入）；若未勾選，則只暫存於目前分頁（關閉分頁即自動清除）。請勿在公用電腦勾選記憶。</li>
- <li>API 模式需將此檔存到電腦後用瀏覽器開啟，並至 Google Cloud 申請免費的 YouTube Data API v3 金鑰（每日免費 10,000 配額，每次搜尋約耗 100）。</li>
+ <li>API 模式需在 Google Cloud 啟用 YouTube Data API v3，並輸入該專案有效的 API 金鑰。若設定網站來源限制，請允許 https://jasona2147-debug.github.io/*；一般搜尋連結不需要 API 金鑰。</li>
  <li>「精準核對（僅核對標題・全部命中）」開啟時，會排除只在簡介或標籤塞關鍵字的影片，提升收斂度。</li>
  <li>「Shorts 直播中」在 API 模式下會自動檢查影片縮圖是否為直式比例或帶有 #shorts 標籤，篩選更精準。</li>
 </ul>
@@ -124,7 +124,7 @@ details.exp>summary{cursor:pointer;font-size:13px;font-weight:600;color:var(--pr
 </ul></div>
 </main>
 <script>
-const APP_VERSION = 'v2.4 (2026-12-19)';
+const APP_VERSION = 'v2.5 (2026-12-19)';
 const $=id=>document.getElementById(id);
 $('appver').textContent = APP_VERSION;
 const OPT={
@@ -260,6 +260,39 @@ function blLink(q,tm,du,byv,live){
 function isoSec(d){const m=/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/.exec(d)||[];return (+m[1]||0)*3600+(+m[2]||0)*60+(+m[3]||0)}
 const fmt=s=>[Math.floor(s/3600),Math.floor(s%3600/60),s%60].map((x,i)=>i?String(x).padStart(2,'0'):x).join(':').replace(/^0:/,'');
 const esc=s=>String(s||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+async function youtubeApiJson(url){
+  const response=await fetch(url);
+  let data;
+  try{data=await response.json();}
+  catch(e){throw new Error(`Google API 回應無法讀取（HTTP ${response.status}）。`);}
+  if(!response.ok||data.error){
+    const apiError=data.error||{};
+    const error=new Error(apiError.message||`Google API 請求失敗（HTTP ${response.status}）。`);
+    error.apiReason=apiError.errors&&apiError.errors[0]&&apiError.errors[0].reason||'';
+    throw error;
+  }
+  return data;
+}
+function explainApiError(error){
+  const message=String(error.message||'');
+  const reason=String(error.apiReason||'');
+  if(/API key not valid|API_KEY_INVALID/i.test(message+' '+reason)){
+    return '請確認金鑰完整且沒有多餘空白、YouTube Data API v3 已在同一個 Google Cloud 專案啟用，且金鑰允許使用此 API。若記住了舊金鑰，請重新貼上；也可按「清除並登出」後再輸入。';
+  }
+  if(/accessNotConfigured|SERVICE_DISABLED|has not been used in project|is disabled/i.test(message+' '+reason)){
+    return '請在建立此金鑰的 Google Cloud 專案中啟用 YouTube Data API v3，稍候生效後再試。';
+  }
+  if(/referer|referrer|API_KEY_HTTP_REFERRER_BLOCKED|ipRefererBlocked/i.test(message+' '+reason)){
+    return '金鑰的網站來源限制可能阻擋此頁。請在 Google Cloud 憑證設定中允許 https://jasona2147-debug.github.io/*，並確認 API 限制包含 YouTube Data API v3。';
+  }
+  if(/quotaExceeded|dailyLimitExceeded|rateLimitExceeded/i.test(message+' '+reason)){
+    return 'YouTube API 配額已用完或請求過於頻繁。請到 Google Cloud 檢查配額，稍後再試；也可以改用一般搜尋連結。';
+  }
+  if(/Failed to fetch|NetworkError|Load failed/i.test(message)){
+    return '瀏覽器無法連線 Google API。請檢查網路或瀏覽器擴充功能後重試；這與 API 金鑰無效是不同問題。';
+  }
+  return '請確認 Google Cloud 中的 API 金鑰、YouTube Data API v3 啟用狀態、金鑰限制與配額；也可改用下方一般搜尋連結。';
+}
 function copyUrl(btn){
   const u=btn.dataset.copy||'';
   navigator.clipboard.writeText(u).then(()=>{btn.textContent='已複製';setTimeout(()=>btn.textContent='複製',1500);});
@@ -335,16 +368,13 @@ async function runYt(){
       if(lv)p.set('eventType','live');
       if(tm&&!lv)p.set('publishedAfter',new Date(Date.now()-SECS[tm]*1000).toISOString());
       if(du&&!lv)p.set('videoDuration',{s:'short',m:'medium',l:'long',xl:'long',h2:'long',h3:'long'}[du]);
-      const r=await (await fetch('https://www.googleapis.com/youtube/v3/search?'+p)).json();
-      if(r.error)throw new Error(r.error.message);
+      const r=await youtubeApiJson('https://www.googleapis.com/youtube/v3/search?'+p);
       const ids=(r.items||[]).map(i=>i.id&&i.id.videoId).filter(Boolean).join(',');
       if(!ids){out.innerHTML=h+'<div class="meta">YouTube：共 0 部符合</div>';return;}
-      const d=await (await fetch(`https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails,statistics,liveStreamingDetails&id=${ids}&key=${key}`)).json();
-      if(d.error)throw new Error(d.error.message);
+      const d=await youtubeApiJson(`https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails,statistics,liveStreamingDetails&id=${ids}&key=${key}`);
       let cc={};
       if(rg){const cids=[...new Set((d.items||[]).map(v=>v.snippet.channelId))].join(',');
-        const cr=await (await fetch(`https://www.googleapis.com/youtube/v3/channels?part=snippet&id=${cids}&key=${key}`)).json();
-        if(cr.error)throw new Error(cr.error.message);
+        const cr=await youtubeApiJson(`https://www.googleapis.com/youtube/v3/channels?part=snippet&id=${cids}&key=${key}`);
         (cr.items||[]).forEach(c=>cc[c.id]=c.snippet.country||'');}
       const before=(d.items||[]).length;
       let filtered=(d.items||[]).filter(v=>!rg||cc[v.snippet.channelId]===rg);
@@ -393,7 +423,7 @@ async function runYt(){
         </div>`;
       }).join('');
     }catch(e){
-      h+=`<div class="note">YouTube API 失敗：${esc(e.message)}（若在線上預覽頁執行，瀏覽器會封鎖；請下載到本機開啟）</div>`;
+      h+=`<div class="note">YouTube API 查詢失敗：${esc(e.message)}<br>${esc(explainApiError(e))}</div>`;
       h+=linkRow('YouTube',ytLink(yq||q,tm,du,byv,lv,rg),{raw:info.raw,cleaned:raw,strictKw,byv,rg});
     }
   }else{
