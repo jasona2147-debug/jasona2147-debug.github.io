@@ -35,6 +35,8 @@
   .entry-meta{color:var(--muted);font-size:12px}
   .entry a{color:#93c5fd;text-decoration:none}
   .entry a:hover{text-decoration:underline}
+  .entry-actions{display:flex;gap:8px;flex-shrink:0}
+  .entry-actions .button{white-space:nowrap}
   .empty{padding:28px 18px;text-align:center;color:var(--muted)}
   .help{margin-top:24px;padding:18px 20px;background:var(--panel);border:1px solid var(--line);border-radius:11px}
   .help h2{font-size:16px;margin:0 0 8px}
@@ -187,21 +189,18 @@
     main.className = "entry-main";
     const name = document.createElement("div");
     name.className = "entry-name";
-    const link = document.createElement("a");
-    link.textContent = item.name;
     if (item.type === "dir") {
+      const link = document.createElement("a");
+      link.textContent = item.name;
       link.href = `?path=${encodeURIComponent(`${currentPath}/${item.name}`)}`;
       link.addEventListener("click", event => {
         event.preventDefault();
         setPath(`${currentPath}/${item.name}`);
       });
+      name.append(link);
     } else {
-      link.href = item.download_url || item.html_url;
-      link.target = "_blank";
-      link.rel = "noopener noreferrer";
-      link.download = item.name;
+      name.textContent = item.name;
     }
-    name.append(link);
     main.append(name);
     if (item.type !== "dir" && Number.isFinite(item.size)) {
       const meta = document.createElement("div");
@@ -211,6 +210,17 @@
     }
     row.append(icon, main);
     if (item.type === "file") {
+      const actions = document.createElement("div");
+      actions.className = "entry-actions";
+      const downloadLink = document.createElement("a");
+      downloadLink.className = "button primary";
+      downloadLink.textContent = "下載";
+      downloadLink.href = item.download_url || item.html_url;
+      downloadLink.target = "_blank";
+      downloadLink.rel = "noopener noreferrer";
+      downloadLink.download = item.name;
+      downloadLink.setAttribute("aria-label", `下載 ${item.name}`);
+      actions.append(downloadLink);
       const deleteLink = document.createElement("a");
       deleteLink.className = "button secondary";
       deleteLink.textContent = "提交刪除";
@@ -218,7 +228,8 @@
       deleteLink.target = "_blank";
       deleteLink.rel = "noopener noreferrer";
       deleteLink.title = "下載後可前往 GitHub 刪除頁；刪除需由您確認提交";
-      row.append(deleteLink);
+      actions.append(deleteLink);
+      row.append(actions);
     }
     return row;
   }
